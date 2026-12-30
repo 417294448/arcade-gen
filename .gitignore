@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+*.egg-info/
+
+# vproduce per-project caches and renders
+.vproduce/
+out/
+
+# Local reference clips and analysis scratch (peak3-video/)
+peak3-video/
+
+# Tooling / editor / OS
+.screenshots/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

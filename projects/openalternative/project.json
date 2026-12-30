@@ -1,0 +1,37 @@
+{
+  "slug": "openalternative",
+  "page": "https://openalternative.co/",
+  "window_title": "openalternative.co",
+  "logo": "source/logo-dark.svg",
+  "brand_color": "#E8703A",
+  "background": {"top": "#120E0B", "bottom": "#2A1810"},
+  "repo": "openalternative.co",
+  "end_card": {
+    "en": {
+      "title": "Open source, one click away.",
+      "subtitle": "Curated alternatives · Community-driven"
+    },
+    "zh": {
+      "title": "开源替代，一站发现。",
+      "subtitle": "精选开源方案 · 社区共同维护"
+    }
+  },
+  "voice": {
+    "en": "en-US-AndrewMultilingualNeural",
+    "zh": "zh-CN-YunyangNeural",
+    "rate": "-4%",
+    "pitch": "-2Hz"
+  },
+  "qa": {
+    "max_mb": 10,
+    "min_similarity": 0.85,
+    "forbidden_transcripts": {"en": [], "zh": []},
+    "zh_prompt": "以下是普通话的句子，使用简体中文：OpenAlternative、开源、替代、许可证、星标、仓库、Notion、Firecrawl、MIT、GitHub、分类、合集、热门、筛选。"
+  },
+  "record": {
+    "wait_until": "domcontentloaded",
+    "settle_ms": 4500,
+    "timeout_ms": 60000
+  },
+  "fonts": {}
+}

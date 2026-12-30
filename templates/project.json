@@ -1,0 +1,31 @@
+{
+  "slug": "product-demo",
+  "page": "source/output.html",
+  "window_title": "output.html",
+  "logo": "source/logo-dark.svg",
+  "brand_color": "#6D5EF6",
+  "background": {"top": "#0B0B1A", "bottom": "#1A1440"},
+  "repo": "github.com/your-org/your-project",
+  "end_card": {
+    "en": {"title": "Clarity, delivered.", "subtitle": "One line · Built for your workflow"},
+    "zh": {"title": "清晰，即刻呈现。", "subtitle": "一句话卖点 · 为你的工作流而生"}
+  },
+  "voice": {
+    "en": "en-US-AndrewMultilingualNeural",
+    "zh": "zh-CN-YunyangNeural",
+    "rate": "-4%",
+    "pitch": "-2Hz"
+  },
+  "qa": {
+    "max_mb": 10,
+    "min_similarity": 0.85,
+    "forbidden_transcripts": {"en": [], "zh": []},
+    "zh_prompt": "以下是普通话的句子，使用简体中文："
+  },
+  "record": {
+    "wait_until": "load",
+    "settle_ms": 1500,
+    "timeout_ms": 30000
+  },
+  "fonts": {}
+}

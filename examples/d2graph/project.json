@@ -1,0 +1,31 @@
+{
+  "slug": "d2graph-skill",
+  "page": "source/output.html",
+  "window_title": "output.html",
+  "logo": "source/logo-dark.svg",
+  "brand_color": "#6D5EF6",
+  "background": {"top": "#0B0B1A", "bottom": "#1A1440"},
+  "repo": "github.com/417294448/d2graph-skill",
+  "end_card": {
+    "en": {
+      "title": "Clarity, delivered.",
+      "subtitle": "13 templates · One offline HTML · Built for your coding agent"
+    },
+    "zh": {
+      "title": "清晰，即刻呈现。",
+      "subtitle": "13 套模板 · 一个离线 HTML · 为你的编程助手而生"
+    }
+  },
+  "voice": {
+    "en": "en-US-AndrewMultilingualNeural",
+    "zh": "zh-CN-YunyangNeural",
+    "rate": "-4%",
+    "pitch": "-2Hz"
+  },
+  "qa": {
+    "max_mb": 10,
+    "min_similarity": 0.85,
+    "forbidden_transcripts": {"en": ["two graph"], "zh": []},
+    "zh_prompt": "以下是普通话的句子，使用简体中文：d2graph-skill、HTML、SVG、PNG、D2、画布、边框、连线、手绘、布局、签名、矢量、源码、模板、编程助手、隐藏标题、适配画布、实时生效。"
+  }
+}

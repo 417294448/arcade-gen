@@ -1,0 +1,3 @@
+# Per-run caches and renders when building the bundled example
+.vproduce/
+out/

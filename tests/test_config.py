@@ -1,0 +1,134 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from build import page_signature, record_is_current, record_needed, timeline_hash, validate_project
+from vlib.config import DEFAULTS, cache_dir, hex_rgb, is_url, load_config, page_target, resolve
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+class ConfigTest(unittest.TestCase):
+    def test_defaults_and_merge(self):
+        tmp = Path(tempfile.mkdtemp())
+        config = load_config(tmp)
+        self.assertEqual(config["slug"], DEFAULTS["slug"])
+        (tmp / "project.json").write_text(json.dumps({"slug": "x", "qa": {"max_mb": 8}}), encoding="utf-8")
+        config = load_config(tmp)
+        self.assertEqual(config["slug"], "x")
+        self.assertEqual(config["qa"]["max_mb"], 8)
+        self.assertEqual(config["qa"]["min_similarity"], 0.85)
+
+    def test_examples_use_expected_settings(self):
+        config = load_config(ROOT / "examples" / "d2graph")
+        self.assertEqual(config["slug"], "d2graph-skill")
+        self.assertEqual(config["repo"], "github.com/417294448/d2graph-skill")
+        self.assertEqual(config["qa"]["forbidden_transcripts"]["en"], ["two graph"])
+        self.assertEqual(load_config(ROOT / "templates")["slug"], "product-demo")
+
+    def test_paths_and_colors(self):
+        self.assertEqual(resolve("/tmp/p", "source/a.html"), Path("/tmp/p/source/a.html"))
+        self.assertEqual(hex_rgb("#6D5EF6", (0, 0, 0)), (109, 94, 246))
+        self.assertEqual(hex_rgb("nope", (1, 2, 3)), (1, 2, 3))
+        self.assertEqual(cache_dir("/tmp/p", "en"), Path("/tmp/p/.vproduce/cache/en"))
+
+    def test_scaffolded_project_validates(self):
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "source").mkdir()
+        (tmp / "source" / "output.html").write_text("<html></html>", encoding="utf-8")
+        (tmp / "project.json").write_text((ROOT / "templates" / "project.json").read_text(encoding="utf-8"), encoding="utf-8-sig")
+        (tmp / "storyboard.json").write_text((ROOT / "templates" / "storyboard.json").read_text(encoding="utf-8"), encoding="utf-8-sig")
+        errors, sb, config = validate_project(tmp)
+        self.assertEqual(errors, [])
+        self.assertEqual(len(sb["chapters"]), 3)
+        self.assertEqual(config["slug"], "product-demo")
+
+    def test_validate_reports_missing_page(self):
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "storyboard.json").write_text((ROOT / "templates" / "storyboard.json").read_text(encoding="utf-8"), encoding="utf-8")
+        errors, _, _ = validate_project(tmp)
+        self.assertTrue(any("source page not found" in error for error in errors), errors)
+
+    def test_page_targets_url_and_local_path(self):
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "source").mkdir()
+        local = tmp / "source" / "index.html"
+        local.write_text("<html></html>", encoding="utf-8")
+        self.assertTrue(is_url("https://example.com/demo"))
+        self.assertTrue(is_url("file:///tmp/index.html"))
+        self.assertFalse(is_url(str(local)))
+
+        target, path = page_target(tmp, "source/index.html")
+        self.assertEqual(path, local.resolve())
+        self.assertEqual(target, local.resolve().as_uri())
+
+        target, path = page_target(tmp, "https://example.com/demo?x=1#top")
+        self.assertEqual(target, "https://example.com/demo?x=1#top")
+        self.assertIsNone(path)
+        with self.assertRaises(ValueError):
+            page_target(tmp, "  ")
+
+    def test_url_override_validates_without_local_page(self):
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "storyboard.json").write_text((ROOT / "templates" / "storyboard.json").read_text(encoding="utf-8"), encoding="utf-8")
+        errors, _, config = validate_project(tmp, "https://example.com/demo")
+        self.assertEqual(errors, [])
+        self.assertEqual(config["record"]["wait_until"], "load")
+
+    def test_page_signature_tracks_local_edits_and_urls(self):
+        tmp = Path(tempfile.mkdtemp())
+        local = tmp / "index.html"
+        local.write_text("<html>v1</html>", encoding="utf-8")
+        first = page_signature(tmp, "index.html")
+        self.assertIn(local.resolve().as_uri(), first)
+        local.write_text("<html>v2 changed</html>", encoding="utf-8")
+        self.assertNotEqual(page_signature(tmp, "index.html"), first)
+        self.assertEqual(page_signature(tmp, "https://example.com/app"), "https://example.com/app")
+
+
+class RecordNeededTest(unittest.TestCase):
+    TL = {"total": 5.0, "steps": []}
+
+    def _cache(self, tl=None, slow=6.0, source="src", last_t=5.0):
+        tl = tl or self.TL
+        cache = Path(tempfile.mkdtemp())
+        (cache / "frames").mkdir()
+        (cache / "frames" / "000000.jpg").write_bytes(b"x")
+        frames = [{"t": 0.0, "file": "frames/000000.jpg"}, {"t": last_t, "file": "frames/000000.jpg"}]
+        (cache / "frames.json").write_text(json.dumps(frames), encoding="utf-8")
+        (cache / "actions.json").write_text("[]", encoding="utf-8")
+        (cache / "record.meta.json").write_text(json.dumps(
+            {"timeline": timeline_hash(tl), "slow": slow, "source": source}), encoding="utf-8")
+        return cache
+
+    def test_empty_cache_needs_record(self):
+        self.assertTrue(record_needed(Path(tempfile.mkdtemp()), self.TL, 6.0, "src", "voice"))
+
+    def test_current_cache_is_reused_unless_forced(self):
+        cache = self._cache()
+        self.assertFalse(record_needed(cache, self.TL, 6.0, "src", "voice"))
+        self.assertFalse(record_needed(cache, self.TL, 6.0, "src", "sound"))
+        self.assertTrue(record_needed(cache, self.TL, 6.0, "src", "record"))
+        self.assertTrue(record_needed(cache, self.TL, 6.0, "src", "voice", force_record=True))
+
+    def test_stale_cache_needs_record(self):
+        self.assertTrue(record_needed(self._cache(slow=10.0), self.TL, 6.0, "src", "voice"))
+        self.assertTrue(record_needed(self._cache(source="old"), self.TL, 6.0, "src", "voice"))
+        self.assertTrue(record_needed(self._cache(last_t=3.0), self.TL, 6.0, "src", "voice"))
+        self.assertTrue(record_needed(self._cache(tl={"total": 9.0, "steps": []}), self.TL, 6.0, "src", "voice"))
+
+    def test_auto_slow_cache_matches_only_auto(self):
+        cache = self._cache(slow=5.5)
+        meta = json.loads((cache / "record.meta.json").read_text(encoding="utf-8"))
+        (cache / "record.meta.json").write_text(json.dumps(dict(meta, slow_auto=True)), encoding="utf-8")
+        self.assertFalse(record_needed(cache, self.TL, None, "src", "voice"))
+        self.assertFalse(record_needed(cache, self.TL, 5.5, "src", "voice"))
+        self.assertTrue(record_needed(cache, self.TL, 6.0, "src", "voice"))
+        fixed = self._cache(slow=5.5)
+        self.assertTrue(record_is_current(fixed, self.TL, 5.5, "src"))
+        self.assertTrue(record_needed(fixed, self.TL, None, "src", "voice"))
+
+
+if __name__ == "__main__":
+    unittest.main()
