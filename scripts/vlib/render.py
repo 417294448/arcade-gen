@@ -1,20 +1,23 @@
 """Compose one 1920x1080 output frame: backdrop, intro/outro, browser window, camera crop, cursor, callout,
 badge, subtitles.
 
-Two effect styles share everything but the bookends: `classic` (logo fade-in, rising window, static end
-card, slowly drifting backdrop) and `cinematic` (pre-rendered HTML stage frames from stage.py, static
-backdrop)."""
+Three effect styles share everything but the bookends and the camera feel: `classic` (logo fade-in, rising
+window, static end card, slowly drifting backdrop), `cinematic` (pre-rendered HTML stage frames from
+stage.py, static backdrop) and `kinetic` (same stage frames plus chapter cards, a glide camera with
+motion blur, elastic callouts and the bundled Inter font)."""
 import bisect
 import math
 from functools import lru_cache
 from pathlib import Path
 
+import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from vlib.camera import H as PAGE_H, W as PAGE_W, camera_at, camera_keys, cursor_at, ease_in_out
 from vlib.config import DEFAULTS, hex_rgb, mix_rgb, style_of
+from vlib.motion import back, blur_samples, ease_in, ease_out, glide, in_out, shutter_times, soft
 from vlib.srt import LEAD
-from vlib.stage import FPS as STAGE_FPS, theme_of
+from vlib.stage import FONT_DIR as STAGE_FONT_DIR, FPS as STAGE_FPS, theme_of
 from vlib.storyboard import wrap
 from vlib.timeline import RISE
 
@@ -40,6 +43,10 @@ CALLOUT_DELAY, CALLOUT_IN, CALLOUT_OUT, CALLOUT_RISE = 0.3, 0.35, 0.4, 12
 BADGE_SLIDE = 0.4
 INTRO_LOGO_END, INTRO_RISE_END, INTRO_RISE = 1.6, 3.2, 120   # classic intro
 OUTRO_FADE = 0.6
+KINETIC_CAMERA_MOVE = 0.9                   # kinetic camera push takes a little longer, eased by glide
+CARD_IN, CARD_OUT = 0.35, 0.35              # chapter card window pose
+CARD_SCALE, CARD_DROP = 0.12, 70            # chapter card: window shrinks to 0.88 and drops 70 px
+CALLOUT_POP = 0.14                          # kinetic callout scales 0.86 -> 1.0 with a back overshoot
 
 FONT_DIR = Path("C:/Windows/Fonts")
 FONT_CANDIDATES = {
@@ -173,14 +180,25 @@ def render_logo(svg, png, width):
         browser.close()
 
 
+def card_pose(t, card):
+    """Chapter card window pose: 0 outside the card, 1 while it holds (fast in, softer out)."""
+    return min(ease_out((t - card["start"]) / CARD_IN), in_out((card["end"] - t) / CARD_OUT))
+
+
 class Renderer:
-    def __init__(self, timeline, frames, actions, lang, cache, logo=None, stage=None, config=None):
+    def __init__(self, timeline, frames, actions, lang, cache, logo=None, stage=None, config=None, fps=30):
         self.tl, self.lang, self.cache = timeline, lang, Path(cache)
         self.config = config or DEFAULTS
-        configure_fonts(self.config.get("fonts"))
+        self.style = style_of(self.config)
+        if self.style == "kinetic":
+            configure_fonts({"en": STAGE_FONT_DIR / "Inter-SemiBold.ttf", "en-bold": STAGE_FONT_DIR / "Inter-Bold.ttf",
+                             **(self.config.get("fonts") or {})})
+        else:
+            configure_fonts(self.config.get("fonts"))
         self.brand = hex_rgb(self.config.get("brand_color"), DEFAULT_BRAND)
         self.theme = theme_of(self.config)
-        self.style = style_of(self.config)
+        self.fps = fps
+        self.motion_blur = bool((self.config.get("video") or {}).get("motion_blur", True))
         top, bottom = theme_colors(self.theme, self.brand)
         bg = self.config.get("background") or {}
         self.bg_top = hex_rgb(bg.get("top"), top)
@@ -201,7 +219,7 @@ class Renderer:
         self.chapters = timeline["chapters"]
         self.content_ids = [c["id"] for c in self.chapters[1:-1]]
         self.backdrop = build_backdrop(self.brand, self.bg_top, self.bg_bottom, self.theme)
-        if self.style == "cinematic":
+        if self.style in ("cinematic", "kinetic"):
             ox, oy = BACKDROP_OFFSET
             self.backdrop = self.backdrop.crop((ox, oy, ox + OUT_W, oy + OUT_H))
         if self.theme == "light":
@@ -282,7 +300,10 @@ class Renderer:
 
     # ---- per-frame pieces ----------------------------------------------
     def _camera(self, t):
-        cx, cy, s = camera_at(t, self.keys)
+        if self.style == "kinetic":
+            cx, cy, s = camera_at(t, self.keys, move=KINETIC_CAMERA_MOVE, ease=glide, log_zoom=True)
+        else:
+            cx, cy, s = camera_at(t, self.keys)
         x, y, _ = cursor_at(t, self.pointer)
         sy = WIN_Y + BAR_H + (y - (cy - PAGE_H / s / 2)) * s * CONTENT_H / PAGE_H
         if sy > SUB_BAND_TOP and s > 1.0:
@@ -295,18 +316,42 @@ class Renderer:
         kx, ky = s * CONTENT_W / PAGE_W, s * CONTENT_H / PAGE_H
         return (x - (cx - PAGE_W / s / 2)) * kx, BAR_H + (y - (cy - PAGE_H / s / 2)) * ky
 
+    def _crop_page(self, t, cam, resample):
+        cx, cy, s = cam
+        w, h = PAGE_W / s, PAGE_H / s
+        x0, y0 = max(0.0, cx - w / 2), max(0.0, cy - h / 2)
+        x1, y1 = min(float(PAGE_W), x0 + w), min(float(PAGE_H), y0 + h)
+        box = tuple(v * SRC_SCALE for v in (x0, y0, x1, y1))
+        return self._source(t).resize((CONTENT_W, CONTENT_H), resample, box=box)
+
     def _page(self, t, cam):
         cx, cy, s = cam
         key = (self.source_at(t)["file"], round(cx, 3), round(cy, 3), round(s, 4))
         if key == self._page_key:
             return self._page_img
-        w, h = PAGE_W / s, PAGE_H / s
-        x0, y0 = max(0.0, cx - w / 2), max(0.0, cy - h / 2)
-        x1, y1 = min(float(PAGE_W), x0 + w), min(float(PAGE_H), y0 + h)
-        box = tuple(v * SRC_SCALE for v in (x0, y0, x1, y1))
-        img = self._source(t).resize((CONTENT_W, CONTENT_H), Image.BICUBIC, box=box)
+        img = self._crop_page(t, cam, Image.LANCZOS if self.style == "kinetic" else Image.BICUBIC)
         self._page_key, self._page_img = key, img
         return img
+
+    def _page_kinetic(self, t, cam):
+        """Kinetic page crop: average shutter samples while the camera travels, cached sharp page when still.
+
+        Blur samples bypass the single-entry page cache so they never evict the still-frame entry."""
+        if not self.motion_blur:
+            return self._page(t, cam)
+        t0, t1 = shutter_times(t, self.fps, 2)
+        c0, c1 = self._camera(t0), self._camera(t1)
+        avg = (c0[2] + c1[2]) / 2
+        kx, ky = avg * CONTENT_W / PAGE_W, avg * CONTENT_H / PAGE_H
+        travel = abs(c1[0] - c0[0]) * kx + abs(c1[1] - c0[1]) * ky + abs(math.log(c1[2] / c0[2])) * CONTENT_W / 2
+        n = blur_samples(travel)
+        if n == 1:
+            return self._page(t, cam)
+        acc = np.zeros((CONTENT_H, CONTENT_W, 3), dtype=np.float32)
+        for ts in shutter_times(t, self.fps, n):
+            acc += np.asarray(self._crop_page(t, self._camera(ts), Image.LANCZOS), dtype=np.float32)
+        acc /= n
+        return Image.fromarray(np.clip(acc + 0.5, 0, 255).astype(np.uint8))
 
     def _draw_cursor(self, win, t, cam):
         x, y, press = cursor_at(t, self.pointer)
@@ -366,10 +411,19 @@ class Renderer:
         pw, ph = pill.size
         ax, ay = self._to_window(*anchor["point"], cam)
         x, y = ax + 24, ay - 24 - ph
-        if x + pw > WIN_W - 12:
+        left = x + pw > WIN_W - 12
+        if left:
             x = ax - 24 - pw
-        if y < BAR_H + 12:
+        below = y < BAR_H + 12
+        if below:
             y = ay + 28
+        if self.style == "kinetic" and t < t0 + CALLOUT_IN:
+            # Elastic pop from the anchor-side corner (bottom-left in the default placement).
+            k = 0.86 + CALLOUT_POP * back((t - t0) / CALLOUT_IN)
+            sw, sh = max(1, round(pw * k)), max(1, round(ph * k))
+            pill = pill.resize((sw, sh), Image.LANCZOS)
+            win.alpha_composite(pill, (round(x + pw - sw if left else x), round(y if below else y + ph - sh)))
+            return
         win.alpha_composite(pill, (round(x), round(y + rise)))
 
     def _draw_badge(self, win, t, chapter):
@@ -388,7 +442,7 @@ class Renderer:
     def _window(self, t, chapter):
         cam = self._camera(t)
         win = self.chrome.copy()
-        win.paste(self._page(t, cam), (0, BAR_H))
+        win.paste(self._page_kinetic(t, cam) if self.style == "kinetic" else self._page(t, cam), (0, BAR_H))
         self._draw_badge(win, t, chapter)
         self._draw_callout(win, t, cam, chapter)
         self._draw_cursor(win, t, cam)
@@ -457,7 +511,7 @@ class Renderer:
         info = self.stage.get(kind)
         if not info:
             return
-        n = max(0, min(info["count"] - 1, int((t - info["start"]) * STAGE_FPS + 1e-6)))
+        n = max(0, min(info["count"] - 1, int((t - info["start"]) * info.get("fps", STAGE_FPS) + 1e-6)))
         key = (kind, n)
         if key != self._stage_key:
             path = Path(info["dir"]) / f"{n:05d}.png"
@@ -482,6 +536,8 @@ class Renderer:
     def frame(self, t):
         if self.style == "cinematic":
             return self._frame_cinematic(t)
+        if self.style == "kinetic":
+            return self._frame_kinetic(t)
         ox = 80 + 60 * math.sin(t / 9.0)
         oy = 60 + 45 * math.cos(t / 11.0)
         canvas = self.backdrop.crop((round(ox), round(oy), round(ox) + OUT_W, round(oy) + OUT_H))
@@ -506,21 +562,33 @@ class Renderer:
         return canvas.convert("RGB")
 
     def _frame_cinematic(self, t):
+        return self._frame_staged(t)
+
+    def _frame_kinetic(self, t):
+        return self._frame_staged(t, rise=soft, fade=ease_in, cards=self.marks.get("cards") or ())
+
+    def _frame_staged(self, t, rise=ease_in_out, fade=ease_in_out, cards=()):
         canvas = self.backdrop.copy()
         chapter = self.chapter_at(t)
         intro, outro = self.marks.get("intro"), self.marks.get("outro")
+        card = next((c for c in cards if c["start"] <= t < c["end"]), None)
         if intro and t < intro["end"]:
             # Logo sting + hook headline, then the window rises over the last RISE seconds.
             self._draw_stage(canvas, "intro", t)
             if t >= intro["rise_at"]:
-                u = ease_in_out((t - intro["rise_at"]) / RISE)
+                u = rise((t - intro["rise_at"]) / RISE)
                 self._place_window(canvas, self._window(t, chapter), dy=(1 - u) * INTRO_RISE, alpha=u)
         elif outro and t >= outro["start"]:
             # The window shrinks away over the end card; the stage sits underneath it.
             self._draw_stage(canvas, "outro", t)
-            u = ease_in_out((t - outro["start"]) / OUTRO_FADE)
+            u = fade((t - outro["start"]) / OUTRO_FADE)
             if u < 1.0:
                 self._place_window(canvas, self._window(t, chapter), alpha=1 - u, scale=1 - 0.08 * u)
+        elif card:
+            # Chapter card: the window drops back and shrinks while the card animates on the stage.
+            k = card_pose(t, card)
+            self._draw_stage(canvas, f"card-{card['id']}", t)
+            self._place_window(canvas, self._window(t, chapter), dy=CARD_DROP * k, scale=1 - CARD_SCALE * k)
         else:
             self._place_window(canvas, self._window(t, chapter))
         self._draw_subtitle(canvas, t)

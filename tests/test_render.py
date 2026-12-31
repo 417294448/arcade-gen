@@ -2,9 +2,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
-from vlib.render import OUT_H, OUT_W, SUB_BOTTOM, Renderer
+from vlib.render import BAR_H, FONTS, OUT_H, OUT_W, SUB_BOTTOM, WIN_X, WIN_Y, Renderer, card_pose
 from vlib.srt import write_srt
 
 
@@ -118,6 +118,76 @@ class StageCompositeTest(unittest.TestCase):
     def test_outro_stage_appears_as_window_fades(self):
         self.assertTrue(near(self.r.frame(8.5).getpixel((960, 540)), (255, 0, 0)))
         self.assertTrue(near(self.r.frame(11.0).getpixel((960, 540)), (255, 255, 0)))
+
+
+def top_band_dir(color, count=72):
+    """Stage frames with a solid band only across y 60-170, like the card title zone."""
+    d = Path(tempfile.mkdtemp())
+    for n in range(count):
+        img = Image.new("RGBA", (OUT_W, OUT_H), (0, 0, 0, 0))
+        img.paste(Image.new("RGBA", (OUT_W, 110), color), (0, 60))
+        img.save(d / f"{n:05d}.png")
+    return str(d)
+
+
+def striped_cache():
+    """Like fake_cache but the source frame is 8 px black/white vertical stripes (lossless)."""
+    cache = Path(tempfile.mkdtemp())
+    (cache / "frames").mkdir()
+    img = Image.new("RGB", (3200, 1800), (0, 0, 0))
+    d = ImageDraw.Draw(img)
+    for x in range(0, 3200, 16):
+        d.rectangle((x, 0, x + 7, 1799), fill=(255, 255, 255))
+    img.save(cache / "frames/000000.png")
+    return cache, [{"t": 0.0, "file": "frames/000000.png"}]
+
+
+KIN_TL = dict(STAGE_TL, stage=dict(STAGE_TL["stage"], cards=[{"id": "canvas", "start": 4.0, "end": 5.2,
+                                                             "number": 1, "total": 1, "title": "Canvas"}]))
+
+
+class KineticRenderTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.cache, cls.frames = fake_cache([(0.0, (255, 0, 0))])
+        cls.stage = {"intro": {"dir": stage_dir((0, 255, 0, 255)), "start": 0.0, "count": 3, "fps": 60},
+                     "outro": {"dir": stage_dir((255, 255, 0, 255)), "start": 9.0, "count": 3, "fps": 60},
+                     "card-canvas": {"dir": top_band_dir((0, 0, 255, 255)), "start": 4.0, "count": 72, "fps": 60}}
+        cls.r = Renderer(KIN_TL, cls.frames, [], "en", cls.cache, stage=cls.stage,
+                         config={"style": "kinetic"}, fps=60)
+
+    def test_card_pose(self):
+        card = KIN_TL["stage"]["cards"][0]
+        self.assertEqual(card_pose(3.9, card), 0.0)
+        self.assertAlmostEqual(card_pose(4.6, card), 1.0, places=3)
+        self.assertEqual(card_pose(5.2, card), 0.0)
+
+    def test_window_shrinks_and_card_shows_during_card(self):
+        corner = (WIN_X + 8, WIN_Y + BAR_H + 8)               # 静止时属于页面（红色）
+        self.assertTrue(near(self.r.frame(6.0).getpixel(corner), (255, 0, 0), 40))
+        mid = self.r.frame(4.6)
+        self.assertFalse(near(mid.getpixel(corner), (255, 0, 0), 40))   # 卡片期间窗口缩小下移
+        self.assertTrue(near(mid.getpixel((960, 110)), (0, 0, 255), 40))  # 顶部卡片层可见
+
+    def test_kinetic_backdrop_static(self):
+        strip = (0, 300, 100, 800)
+        self.assertEqual(self.r.frame(6.0).crop(strip).tobytes(), self.r.frame(7.5).crop(strip).tobytes())
+
+    def test_motion_blur_only_while_camera_moves(self):
+        cache, frames = striped_cache()                       # 3200×1800 黑白竖条纹（每条 8 px）
+        acts = [{"t": 6.0, "do": "camera", "box": [700, 400, 200, 100], "scale": 2.0, "point": None}]
+        blur = Renderer(TIMELINE, frames, acts, "en", cache, config={"style": "kinetic"}, fps=30)
+        sharp = Renderer(TIMELINE, frames, acts, "en", cache,
+                         config={"style": "kinetic", "video": {"motion_blur": False}}, fps=30)
+        box = (WIN_X + 200, WIN_Y + 200, WIN_X + 600, WIN_Y + 500)
+        grey = lambda img: list(img.crop(box).convert("L").getdata())   # noqa: E731
+        mid_blur, mid_sharp = grey(blur.frame(6.45)), grey(sharp.frame(6.45))
+        self.assertLess(sum(v in (0, 255) for v in mid_blur), sum(v in (0, 255) for v in mid_sharp))
+        self.assertEqual(grey(blur.frame(7.5)), grey(sharp.frame(7.5)))  # 镜头静止时无差别
+
+    def test_kinetic_uses_inter(self):
+        Renderer(TIMELINE, self.frames, [], "en", self.cache, config={"style": "kinetic"})
+        self.assertEqual(FONTS["en"].name, "Inter-SemiBold.ttf")
 
 
 class ThemeAndSubtitleTest(unittest.TestCase):
