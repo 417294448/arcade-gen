@@ -8,6 +8,7 @@ from pathlib import Path
 from build import validate_project
 from vlib import fx
 from vlib.config import load_config
+from vlib.stage import scenes
 from vlib.storyboard import load_storyboard, validate
 from vlib.timeline import build_timeline
 
@@ -209,6 +210,40 @@ class ValidationTest(unittest.TestCase):
         self.assertEqual(self.project_errors({"enabled": True, "end_keyword": "glint", "logo_glint": False}), [])
         for bad in ("on", {"enabled": "yes"}, {"end_keyword": "spin"}, {"logo_glint": 1}, {"speed": 2}):
             self.assertEqual(len(self.project_errors(bad)), 1, bad)
+
+
+class SceneParamsTest(unittest.TestCase):
+    def scenes(self, style="kinetic", project=MUSE, **changes):
+        tl, _, config = make()
+        config.update(changes)
+        return scenes(tl, config, project, "zh", style=style)
+
+    def test_kinetic_scenes_carry_their_part_of_the_plan(self):
+        out = self.scenes()
+        self.assertEqual(out["card-dark"]["fx"]["entrance"], "flip-theme")
+        self.assertEqual(out["intro"]["fx"]["keyword"][0]["effect"], "flap")
+        self.assertTrue(out["outro"]["fx"]["subtitle_numbers"])
+        self.assertRegex(out["card-dark"]["colors"]["bg"], r"^#[0-9A-F]{6}$")
+
+    def test_background_top_wins(self):
+        out = self.scenes(background={"top": "#112233"})
+        self.assertEqual(out["intro"]["colors"]["bg"], "#112233")
+
+    def test_cinematic_gets_neither(self):
+        for params in self.scenes(style="cinematic").values():
+            self.assertNotIn("fx", params)
+            self.assertNotIn("bg", params["colors"])
+
+    def test_disabled_effects_send_no_fx(self):
+        out = self.scenes(styles={"kinetic": {"fx": {"enabled": False}}})
+        for params in out.values():
+            self.assertNotIn("fx", params)
+
+    def test_missing_or_broken_storyboard_is_ignored(self):
+        root = Path(tempfile.mkdtemp())
+        self.assertEqual(self.scenes(project=root)["card-language"]["fx"]["entrance"], "plain")
+        (root / "storyboard.json").write_text("{", encoding="utf-8")
+        self.assertEqual(self.scenes(project=root)["card-dark"]["fx"]["entrance"], "flip-theme")
 
 
 if __name__ == "__main__":

@@ -11,6 +11,7 @@ import mimetypes
 import re
 from pathlib import Path
 
+from vlib import fx
 from vlib.config import hex_rgb, resolve, style_of
 from vlib.timeline import CARD
 
@@ -108,6 +109,22 @@ def pick_logo(config, project):
     return None, False
 
 
+def read_storyboard(project):
+    """storyboard.json for the effect plan; None (no overrides, no steps) when it cannot be read."""
+    try:
+        data = json.loads((Path(project) / "storyboard.json").read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def backdrop_top(config):
+    """Top color of the renderer's backdrop gradient, which sits behind the chapter cards."""
+    from vlib.render import theme_colors     # render imports this module, so import late
+    top = theme_colors(theme_of(config), hex_rgb(config.get("brand_color"), DEFAULT_BRAND))[0]
+    return "#%02X%02X%02X" % hex_rgb((config.get("background") or {}).get("top"), top)
+
+
 def scenes(tl, config, project, lang, style="cinematic", fps=FPS):
     """Scene parameters for the intro and outro (and kinetic chapter cards), with marks relative to
     each scene's start. Cinematic params are unchanged; kinetic adds its template fields and cards."""
@@ -118,7 +135,8 @@ def scenes(tl, config, project, lang, style="cinematic", fps=FPS):
             "logo_aspect": logo_aspect(logo) if logo else 1.0,
             "brand_name": str(config.get("brand_name") or config.get("window_title") or config.get("slug") or "")}
     if style == "kinetic":
-        base.update({"style": "kinetic", "fps": fps, "logo_svg": inline_svg(logo), "fonts": _font_uris()})
+        base.update({"style": "kinetic", "fps": fps, "logo_svg": inline_svg(logo), "fonts": _font_uris(),
+                     "colors": dict(base["colors"], bg=backdrop_top(config))})
     out = {}
     intro = marks.get("intro")
     if intro:
@@ -136,6 +154,12 @@ def scenes(tl, config, project, lang, style="cinematic", fps=FPS):
         for card in marks.get("cards") or []:
             out[f"card-{card['id']}"] = dict(base, mode="card", start=card["start"], duration=CARD,
                                              number=card["number"], total=card["total"], title=card["title"], marks={})
+        plan = fx.plan(tl, read_storyboard(project), config, lang)
+        if plan:
+            for warning in plan["warnings"]:
+                print(f"  [warning] {warning}", flush=True)
+            for kind, params in out.items():
+                params["fx"] = plan["cards"][kind[5:]] if kind.startswith("card-") else plan[kind]
     return out
 
 
