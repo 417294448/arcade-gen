@@ -26,7 +26,7 @@ CHUNK = 6
 
 COLOR_TAGS = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
 CLASSIC_X264 = ["-preset", "slow"]
-KINETIC_X264 = ["-preset", "slower"]    # initial values, calibrated in Task 10
+KINETIC_X264 = ["-preset", "slow"]      # calibrated by tools/encode_ab.py; slower presets gain < 0.001 SSIM
 
 _WORKER = None
 _WORKER_FPS = FPS
@@ -40,7 +40,7 @@ def master_args(config):
 
 
 def x264_args(config):
-    """Delivery-encode args: kinetic uses a slower preset and tags the stream BT.709."""
+    """Delivery-encode args: kinetic uses its calibrated preset and tags the stream BT.709."""
     if style_of(config) == "kinetic":
         return KINETIC_X264 + COLOR_TAGS
     return CLASSIC_X264
@@ -147,10 +147,15 @@ def encode(lang, cache, master, project, config):
     return tl, fps
 
 
+def rate_args(kbps, passlog, x264=CLASSIC_X264):
+    """Two-pass x264 rate-control args, shared with tools/encode_ab.py."""
+    return ["-c:v", "libx264", *x264, "-b:v", f"{kbps}k", "-maxrate", f"{kbps * 2}k",
+            "-bufsize", f"{kbps * 4}k", "-pix_fmt", "yuv420p", "-profile:v", "high", "-passlogfile", str(passlog)]
+
+
 def two_pass(master, mix, out_mp4, kbps, passlog, x264=CLASSIC_X264):
     """Two-pass x264 at a target bitrate, muxed with the AAC narration mix."""
-    rate = ["-c:v", "libx264", *x264, "-b:v", f"{kbps}k", "-maxrate", f"{kbps * 2}k",
-            "-bufsize", f"{kbps * 4}k", "-pix_fmt", "yuv420p", "-profile:v", "high", "-passlogfile", str(passlog)]
+    rate = rate_args(kbps, passlog, x264)
     # -nostdin: ffmpeg otherwise polls stdin for keystrokes and can stall under a background shell
     subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(master), *rate, "-pass", "1", "-an",
                     "-f", "null", "-"], check=True)

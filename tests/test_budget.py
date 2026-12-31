@@ -19,7 +19,7 @@ class BudgetTest(unittest.TestCase):
         short = next(d for d in range(10, 200) if video_kbps(20 * MB, d) < FPS60_MIN_KBPS) - 1
         self.assertEqual(output_fps(cfg, short), 60)
         self.assertEqual(output_fps(cfg, short + 1), 30)
-        self.assertEqual(output_fps(cfg, 90.0), 30)       # 典型 90 s 视频保持 30 fps、码率翻倍
+        self.assertEqual(output_fps(cfg, 120.0), 30)      # 典型 120 s 视频保持 30 fps、码率翻倍
 
     def test_capture_target(self):
         self.assertEqual((capture_target_fps(30), capture_target_fps(60)), (34.0, 64.0))

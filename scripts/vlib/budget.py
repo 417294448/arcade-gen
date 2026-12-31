@@ -3,7 +3,7 @@
 AUDIO_KBPS = 128
 SIZE_HEADROOM = 0.95        # container overhead + rate-control overshoot
 MIN_VIDEO_KBPS, MAX_VIDEO_KBPS = 300, 8000
-FPS60_MIN_KBPS = 2500       # 60 fps only when the size budget can feed it
+FPS60_MIN_KBPS = 1528       # 60 fps only when the size budget can feed it (calibrated, see operations.md)
 
 
 def video_kbps(max_bytes, duration, audio_kbps=AUDIO_KBPS, headroom=SIZE_HEADROOM):

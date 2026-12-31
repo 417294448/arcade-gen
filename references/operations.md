@@ -178,9 +178,61 @@ Manual review checklist:
 - **Effect style**: `style: classic | cinematic` in `project.json`, or `--style` on `build.py` / `preview.py` / `compose.py` / `check.py` for one run. Each style caches separately (`.vproduce/cache/<lang>/` for classic, `.vproduce/cache/cinematic/<lang>/`), so after both have been built once, switching only needs `--from compose` (~3 min). The first cinematic build of a project re-records, because the 3 s logo sting shifts every action.
 - **Cinematic intro/outro motion**: timing marks are constants at the top of `scripts/vlib/timeline.py` (`INTRO_STING`, `LOGO_LOCK`, `RISE`, `OUTRO_LOGO`, …); the look lives in `scripts/vlib/stage.html` (plain HTML/CSS/JS, every style a pure function of `t`). Editing either re-renders the stage frames automatically on the next compose.
 - **Stage geometry / cursor / subtitle**: constants at the top of `scripts/vlib/render.py` (`WIN_W`, `SUB_BOTTOM`, `SUB_BAND_TOP`, `SUB_SIZE`, `SUB_SIZE_MINIMAL`) and `scripts/vlib/camera.py` (`MAX_SCALE`, `CAMERA_MOVE`, `MOVE_LEAD`, arc). Keep `PAGE_W/H = 1600×900` unless you also adjust the recording viewport and layouts.
-- **Quality/size budget**: `qa.max_mb` sets the encode target; `compose.py` computes the video bitrate from it (`SIZE_HEADROOM`, `AUDIO_KBPS`, `MIN/MAX_VIDEO_KBPS`) and re-runs only the two-pass encode from the cached master when a result is over budget (no frame re-render).
+- **Quality/size budget**: `qa.max_mb` sets the encode target; `compose.py` computes the video bitrate from it (`SIZE_HEADROOM`, `AUDIO_KBPS`, `MIN/MAX_VIDEO_KBPS`) and re-runs only the two-pass encode from the cached master when a result is over budget (no frame re-render). Kinetic's `KINETIC_X264` and `FPS60_MIN_KBPS` are measured, not guessed: see [Kinetic encode calibration](#kinetic-encode-calibration).
 - **Compose speed**: frames render in parallel worker processes (default `min(8, cpu_count - 2)`; override with `project.json → compose.workers` or env `VPRODUCE_WORKERS`, set `1` to disable). The renderer caches callout pills per (text, alpha) and rounded masks, reuses resized crops for repeated source/camera pairs and downscales 2× source crops with BICUBIC; the encode preset is `medium`; the size-retry pass only transcodes video and copies audio. Recording is the remaining bottleneck (`duration × slow`), so tune `--slow` (auto) rather than compose.
 - **Capture resolution (keep 2×)**: `record.py → SCALE = 2` and `render.py → SRC_SCALE = 2` are fixed (3200×1800 source → 1652×929 window). A 1.5× capture mode was prototyped and compared on muse (camera 1.22–1.60×): at 100% viewing the frames were indistinguishable (Laplacian sharpness ratio 0.86–0.92, PSNR 30–35 dB) and recording was ~20% faster (slow 5.0 → 4.0), but 2× nearest-neighbour zoom showed slightly softer 12–13 px gray text at deep zoom, so the decision is to keep 2× for maximum crispness. If capture speed ever becomes critical, revisit that trade-off deliberately; changing either constant requires re-recording all frames.
+
+## Kinetic encode calibration
+
+`scripts/tools/encode_ab.py` is a dev tool (not part of the build) that calibrates the two kinetic delivery-encode constants. For every (preset, fps, kbps) it runs a two-pass video-only x264 encode with `compose.two_pass`'s rate args (`compose.rate_args`; 30 fps variants sample the 60 fps master with `-r 30`, the 30 fps reference frames are dumped the same way), then measures the mean Y-channel SSIM against the master frames with ffmpeg's `ssim` filter. The last row, `slow(baseline)`, is the classic clarity: preset `slow`, 30 fps, `video_kbps(10 MB, duration)`.
+
+Measured on the `muse-p0` kinetic 60 fps master (96.23 s, 1920×1080, BT.709): 20 MB budget → `video_kbps(20 MB, 96.23 s)` = 1528 kbps, 10 MB baseline → 700 kbps. The encodes were run on the first 30 s of the master (`--start 0 --duration 30`: intro logo lock and hook, chapter cards 1–3, hero/quick/naming camera moves) to keep the matrix cheap; the kbps values, however, are the full video's budgets and `size_mb` is the segment's video size. The low end of the planned bitrate list was set to the exact 1528 kbps budget value (instead of 1500) so the preset decision is made at the bitrate kinetic actually gets.
+
+```text
+python scripts/tools/encode_ab.py projects/muse-p0/.vproduce/cache/kinetic/zh/master.mp4 \
+    --kbps 1528,2000,2500,3000,4000 --presets slow,slower,slower+aq3 --start 0 --duration 30
+master: master.mp4 (96.23s); budget kbps over the full duration: 10 MB -> 700, 20 MB -> 1528; segment: ['-ss', '0.0', '-t', '30.0']
+
+preset, fps, kbps, ssim_y, size_mb
+slow, 30, 1528, 0.9954, 5.64
+slow, 30, 2000, 0.9965, 7.37
+slow, 30, 2500, 0.9973, 9.19
+slow, 30, 3000, 0.9978, 11.07
+slow, 30, 4000, 0.9986, 14.65
+slow, 60, 1528, 0.9940, 5.62
+slow, 60, 2000, 0.9953, 7.38
+slow, 60, 2500, 0.9963, 9.18
+slow, 60, 3000, 0.9969, 11.02
+slow, 60, 4000, 0.9978, 14.67
+slower, 30, 1528, 0.9957, 5.62
+slower, 30, 2000, 0.9967, 7.31
+slower, 30, 2500, 0.9974, 9.15
+slower, 30, 3000, 0.9980, 11.00
+slower, 30, 4000, 0.9987, 14.62
+slower, 60, 1528, 0.9943, 5.56
+slower, 60, 2000, 0.9956, 7.29
+slower, 60, 2500, 0.9965, 9.10
+slower, 60, 3000, 0.9971, 10.88
+slower, 60, 4000, 0.9980, 14.55
+slower+aq3, 30, 1528, 0.9956, 5.59
+slower+aq3, 30, 2000, 0.9967, 7.30
+slower+aq3, 30, 2500, 0.9974, 9.17
+slower+aq3, 30, 3000, 0.9979, 10.98
+slower+aq3, 30, 4000, 0.9986, 14.59
+slower+aq3, 60, 1528, 0.9942, 5.56
+slower+aq3, 60, 2000, 0.9955, 7.29
+slower+aq3, 60, 2500, 0.9964, 9.08
+slower+aq3, 60, 3000, 0.9970, 10.88
+slower+aq3, 60, 4000, 0.9979, 14.57
+slow(baseline), 30, 700, 0.9903, 2.63
+```
+
+Decisions (fixed rules, applied to the table):
+
+1. **`KINETIC_X264 = ["-preset", "slow"]`** — at 30 fps / 1528 kbps the highest SSIM is `slower` (0.9957), but `slow` (0.9954) is within 0.001, so the faster preset wins; `slower+aq3` (0.9956) buys nothing for its encode time. The kinetic delivery encode is therefore the classic preset plus the BT.709 color tags (`compose.x264_args`).
+2. **`FPS60_MIN_KBPS = 1528`** — with `slow`, 60 fps at 1528 kbps scores 0.9940, already above the classic baseline 0.9903, and 1528 is the smallest tested bitrate; 4000 kbps is not needed. So `video.fps: "auto"` picks 60 fps when the 20 MB budget allows ≥ 1528 kbps (muse-p0 kinetic at 96.2 s lands exactly on it), and 30 fps below that (e.g. a 120 s cut at 20 MB gets 1200 kbps).
+
+Re-run the A/B after changing the master format, the kinetic budget or the title durations; `--work DIR` keeps the encodes so an interrupted run resumes.
 
 ## Troubleshooting
 
