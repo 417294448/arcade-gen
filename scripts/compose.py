@@ -33,9 +33,15 @@ _WORKER_FPS = FPS
 
 
 def master_args(config):
-    """Master-encode args: kinetic converts the RGB frames to BT.709 limited-range YUV and tags them."""
+    """Master-encode args: kinetic converts the RGB frames to BT.709 limited-range YUV and tags them.
+
+    setparams must be in the filter chain: the -colorspace/-color_primaries/-color_trc output options
+    alone are overridden by the filter graph's (unset) frame properties, leaving primaries/transfer
+    unknown in the master and in everything delivered from it."""
     if style_of(config) == "kinetic":
-        return ["-vf", "scale=out_color_matrix=bt709:out_range=tv", *COLOR_TAGS]
+        return ["-vf", "scale=out_color_matrix=bt709:out_range=tv,"
+                       "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv",
+                *COLOR_TAGS]
     return []
 
 
