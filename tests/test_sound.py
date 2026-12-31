@@ -1,3 +1,4 @@
+import copy
 import tempfile
 import unittest
 import wave
@@ -6,6 +7,12 @@ from pathlib import Path
 import numpy as np
 
 from vlib.sound import RISER_SECONDS, SR, ensure_bgm, make_bgm, make_sfx, read_wav, sfx_cues, voice_track, write_wav
+
+STAGE_TIMELINE = {"total": 30.0,
+                  "chapters": [{"id": "intro", "start": 0, "end": 6, "hook": "Go [fast]."},
+                               {"id": "a", "start": 6, "end": 20}, {"id": "outro", "start": 20, "end": 30}],
+                  "stage": {"intro": {"logo_lock": 1.1, "highlight_at": 3.4, "rise_at": 5.1},
+                            "outro": {"start": 21, "logo_at": 27, "logo_lock": 28.1}}}
 
 
 def db(x):
@@ -67,11 +74,7 @@ class SoundTest(unittest.TestCase):
         self.assertGreater(db(data[-SR // 10:]), db(data[:SR // 4]) + 15)
 
     def test_stage_cues(self):
-        tl = {"total": 30.0,
-              "chapters": [{"id": "intro", "start": 0, "end": 6, "hook": "Go [fast]."}, {"id": "a", "start": 6, "end": 20},
-                           {"id": "outro", "start": 20, "end": 30}],
-              "stage": {"intro": {"logo_lock": 1.1, "highlight_at": 3.4, "rise_at": 5.1},
-                        "outro": {"start": 21, "logo_at": 27, "logo_lock": 28.1}}}
+        tl = copy.deepcopy(STAGE_TIMELINE)
         cues = sfx_cues(tl, [{"do": "click", "t": 8.0}, {"do": "move", "t": 9.0}])
         kinds = [(k, round(t, 2)) for k, t, _ in cues]
         self.assertIn(("click", 8.0), kinds)
@@ -84,6 +87,23 @@ class SoundTest(unittest.TestCase):
         self.assertIn(("hit", 28.1), kinds)
         tl["chapters"][0]["hook"] = ""
         self.assertNotIn("shimmer", [k for k, _, _ in sfx_cues(tl, [])])
+
+    def test_kinetic_cues_are_dry_transients(self):
+        tl = dict(STAGE_TIMELINE, stage=dict(STAGE_TIMELINE["stage"],
+                  cards=[{"id": "a", "start": 6.0, "end": 7.2, "number": 1, "total": 1, "title": "A"}]))
+        cues = sfx_cues(tl, [{"do": "click", "t": 8.0}], style="kinetic")
+        kinds = {k for k, _, _ in cues}
+        self.assertEqual(kinds, {"click", "pop", "hit"})
+        self.assertIn(("pop", 6.0, -13.0), cues)
+        self.assertIn(("hit", tl["stage"]["intro"]["logo_lock"], -8.0), cues)
+
+    def test_pop_is_short_and_front_loaded(self):
+        path = Path(tempfile.mkdtemp()) / "pop.wav"
+        make_sfx("pop", path)
+        data = read_wav(path)
+        self.assertAlmostEqual(len(data) / SR, 0.12, delta=0.01)
+        peak = int(np.argmax(np.abs(data[:, 0])))
+        self.assertLess(peak / SR, 0.012)
 
     def test_procedural_bgm_tracks_length_but_user_track_is_kept(self):
         path = self.tmp / "bgm.wav"

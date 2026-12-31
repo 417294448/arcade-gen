@@ -225,7 +225,7 @@ def run_lang(lang, project, config, start, slow, page_value, force_record=False,
     actions = json.loads((cache / "actions.json").read_text(encoding="utf-8"))
     if first <= STAGES.index("sound"):
         print("  sound: mixing bgm, sfx and narration", flush=True)
-        mix(tl, actions, cache, cache / "audio" / "mix.wav", lufs=target_lufs(config))
+        mix(tl, actions, cache, cache / "audio" / "mix.wav", lufs=target_lufs(config), style=style_of(config))
 
     out_dir = project / "out"
     out_dir.mkdir(exist_ok=True)

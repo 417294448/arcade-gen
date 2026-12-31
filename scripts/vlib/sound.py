@@ -15,7 +15,7 @@ BGM_PEAK_DB = -6.0
 SFX_PEAK_DB = -6.0
 BGM_BASE_DB = -20.0
 RISER_SECONDS = 1.0
-SFX_KINDS = ("click", "whoosh", "hit", "riser", "shimmer")
+SFX_KINDS = ("click", "whoosh", "hit", "riser", "shimmer", "pop")
 CHORD_SECONDS = 4 * BEAT
 # Am - F - C - G, one voicing kept in a narrow register so the pad stays soft.
 CHORDS = (
@@ -216,9 +216,20 @@ def _sfx_shimmer(sr):
     return out * np.minimum(1.0, t / 0.006)
 
 
+def _sfx_pop(sr):
+    """Short sine blip gliding down an octave (1200 -> 600 Hz) for the kinetic chapter cards."""
+    dur = 0.12
+    n = round(dur * sr)
+    t = np.arange(n) / sr
+    freq = 1200.0 * (600.0 / 1200.0) ** (t / dur)
+    tone = np.sin(2 * np.pi * np.cumsum(freq) / sr)
+    env = np.minimum(1.0, t / 0.003) * np.exp(-t / 0.025)
+    return tone * env
+
+
 def make_sfx(kind, path, sr=SR):
     makers = {"click": _sfx_click, "whoosh": _sfx_whoosh, "hit": _sfx_hit, "riser": _sfx_riser,
-              "shimmer": _sfx_shimmer}
+              "shimmer": _sfx_shimmer, "pop": _sfx_pop}
     if kind not in makers:
         raise ValueError(f"unknown sfx kind: {kind}")
     data = _normalize(makers[kind](sr), SFX_PEAK_DB)
@@ -268,11 +279,19 @@ def ensure_bgm(total, path):
     meta.write_text(json.dumps({"procedural": True, "total": total}), encoding="utf-8")
 
 
-def sfx_cues(timeline, actions):
+def sfx_cues(timeline, actions, style="classic"):
     """(kind, time, gain_db) for every sound effect: clicks, chapter whooshes and the stage accents."""
     cues = [("click", a["t"], -14.0) for a in actions if a["do"] == "click"]
     marks = timeline.get("stage") or {}
     intro, outro = marks.get("intro"), marks.get("outro")
+    if style == "kinetic":
+        # Dry, beat-tight transients only: chapter card pops and the logo lock hits, no swells.
+        cues += [("pop", card["start"], -13.0) for card in marks.get("cards", [])]
+        if intro:
+            cues.append(("hit", intro["logo_lock"], -8.0))
+        if outro:
+            cues.append(("hit", outro["logo_lock"], -10.0))
+        return cues
     for n, chapter in enumerate(timeline["chapters"][1:]):
         at = intro["rise_at"] - 0.1 if n == 0 and intro else chapter["start"] - 0.25
         cues.append(("whoosh", max(0.0, at), -12.0))
@@ -288,7 +307,7 @@ def sfx_cues(timeline, actions):
     return cues
 
 
-def mix(timeline, actions, cache, out_wav, lufs=-14.0):
+def mix(timeline, actions, cache, out_wav, lufs=-14.0, style="classic"):
     cache = Path(cache)
     audio = cache / "audio"
     audio.mkdir(parents=True, exist_ok=True)
@@ -304,7 +323,7 @@ def mix(timeline, actions, cache, out_wav, lufs=-14.0):
     clips = {kind: read_wav(audio / f"{kind}.wav") for kind in SFX_KINDS}
     n = round(timeline["total"] * SR)
     sfx = np.zeros((n, 2))
-    for kind, at, gain in sfx_cues(timeline, actions):
+    for kind, at, gain in sfx_cues(timeline, actions, style):
         _place(sfx, clips[kind], at, gain)
     write_wav(sfx_wav, sfx)
 
