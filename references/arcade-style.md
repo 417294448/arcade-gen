@@ -6,7 +6,7 @@ This is the exact spec implemented by `scripts/vlib/render.py`, `camera.py`, `so
 
 | Item | Value |
 |---|---|
-| Output size / fps | 1920×1080, 30 fps. Kinetic forces `video.fps: "auto"`: **60 fps** when the video bitrate budget reaches `FPS60_MIN_KBPS` (1528 kbps), else 30 fps — 20 MB over 96.2 s lands on 1528 kbps → 60 fps, 97 s+ falls back to 30 fps |
+| Output size / fps | 1920×1080, 30 fps. Kinetic forces `video.fps: "auto"`: **60 fps** when the video bitrate budget reaches `FPS60_MIN_KBPS` (1528 kbps), else 30 fps — 20 MB over 96.2 s lands on 1528 kbps → 60 fps, 96.25 s+ falls back to 30 fps |
 | Video codec | H.264 (`libx264`, preset `slow`, profile `high`, `yuv420p`). Kinetic master and delivery are tagged BT.709 (colour primaries, transfer, matrix); the kinetic master converts the RGB frames to BT.709 limited-range YUV (`scale=out_color_matrix=bt709:out_range=tv,setparams=…`) so master and delivery agree |
 | Quality | Frames go to a near-lossless master (`veryfast`, CRF 12, `.vproduce/cache/[<style>/]<lang>/master.mp4`); the delivery MP4 is a **two-pass** encode whose video bitrate fills 95% of `qa.max_mb` (default 10 MB, **20 MB for kinetic**) after audio, clamped to 300–8000 kbps (`maxrate` 2×, `bufsize` 4×). If the result still exceeds the budget, the bitrate is scaled down and the pass repeated (≤ 3 retries) |
 | Audio codec | AAC 128 kbps, 48 kHz stereo, `-movflags +faststart`, `-shortest` |
@@ -92,7 +92,7 @@ Shared marks come from `timeline.json → stage.intro` (`INTRO_STING` 3.0 s, `LO
 
 ### Outro timing
 
-Marks (`timeline.json → stage.outro`): `start` = first outro line end (or outro start when the outro has a single line), `logo_at` = last line end + 0.25 s (`OUTRO_LOGO_DELAY`), `logo_lock` = `logo_at` + 1.1 s; the video ends 2.6 s after the last line (`OUTRO_LOGO`).
+Marks (`timeline.json → stage.outro`): `start` = first outro line end (or outro start when the outro has a single line), `logo_at` = last line end + 0.25 s (`OUTRO_LOGO_DELAY`), `logo_lock` = `logo_at` + 1.1 s; the video ends 2.6 s after the last line (`OUTRO_LOGO`), or later when the 6 s outro minimum (`OUTRO_MIN`) binds.
 
 - The window fades out over 0.6 s and scales to 0.92 (`ease_in`) above the end card.
 - **End card**: title (`end_card.title` with `[keyword]`) masked headline 88 px zh / 84 px en centred at y = 470 (500 without subtitle), tokens rise at 0.2 s with the hero stagger, highlight bar 0.5 s `kin.inOut` after the last token lands + 0.3 s; subtitle (`end_card.subtitle`) plain 34 px line fading/sliding up 16 px over 0.6 s at 0.7 s (y 560); `repo` URL typed character by character at **28 chars/s** from 1.0 s with a brand underline whose end follows the glyphs already shown and grows toward the next one, glyph by glyph (y 650, or 610 without a subtitle; 34 px SemiBold). The card leaves at `logo_at − 0.45` (opacity → 0, y −24 px, 0.45 s `kin.in`).

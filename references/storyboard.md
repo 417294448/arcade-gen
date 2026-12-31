@@ -96,7 +96,7 @@ Constants in `scripts/vlib/timeline.py`:
 | `BEAT` (kinetic) | 0.6 s | 100 BPM beat (same grid as the BGM pulse); every content chapter start is rounded **up** to the next beat, stretching the previous chapter to it |
 | `CARD` (kinetic) | 1.2 s | Chapter card duration at the start of each content chapter (window shrinks to 0.88 and drops 70 px while it plays) |
 | `CARD_LEAD` (kinetic) | 1.5 s | Content chapter start → first narration line (0.3 s after the card has left) |
-| `MAX_GAP` (kinetic) | 3.0 s | Longest non-narration silence `check.py` tolerates (classic/cinematic: 1.2 s) — covers the 1.2 s card + 1.5 s lead (plus tail and beat snap, ≤ 2.7 s by construction) |
+| `MAX_GAP` (kinetic) | 3.0 s | Longest non-narration silence `check.py` tolerates (classic/cinematic: 1.2 s) — covers the 1.2 s card + 1.5 s lead (plus tail and beat snap, ≤ 2.7 s when the chapter's last step ends within the standard 0.6 s tail; a long trailing `line: -1` delay stretches the tail further) |
 
 For each language, narration audio durations are computed first; then chapter spans and step times are laid out on one clock. Therefore English and Chinese chapters have different durations and each language is **recorded separately** so actions always align with their own narration. A sentence line's subtitle span starts at its computed `start` and ends at `start + audio duration`; `check.py` verifies this against the SRT.
 
