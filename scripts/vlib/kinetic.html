@@ -296,7 +296,13 @@
     const tk = tokens(text, line, fx || []);
     fitWidth(line, maxW, min);
     for (const c of tk.counts) c.el.style.width = `${c.el.getBoundingClientRect().width}px`;
-    for (const g of tk.glints) { g.w = g.el.offsetWidth; g.slant = g.el.offsetHeight; }
+    // The bar sheen stays display:none until its window, so measure it shown (layout is otherwise
+    // zero and the band would never move).
+    for (const g of tk.glints) {
+      g.el.style.display = "block";
+      g.w = g.el.offsetWidth; g.slant = g.el.offsetHeight;
+      g.el.style.display = "";
+    }
     tk.line = line;
     settleFlaps(tk, text);
     return tk;

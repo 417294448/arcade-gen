@@ -376,6 +376,18 @@ class KineticStageTest(unittest.TestCase):
         self.assertLessEqual(box[2], rect[2] + 2)
         self.assertLessEqual(box[3], rect[3] + 2)
 
+    def test_bar_glint_sweeps_across(self):
+        base = outro_params("zh", title="选型[不再纠结]。")
+        marks = dict(base["marks"], logo_at=3.0)
+        on = dict(base, marks=marks, fx=dict(base["fx"], keyword=[{"effect": "glint", "numbers": []}], glint=False))
+        js = ("() => { const b = document.querySelector('.bar-sheen .band');"
+              " return b ? new DOMMatrixReadOnly(getComputedStyle(b).transform).e : null; }")
+        xs = [self.dom(on, t, js) for t in (1.60, 1.79, 1.98)]    # 扫光窗口 1.49–2.09
+        self.assertTrue(all(x is not None for x in xs), xs)
+        self.assertLess(xs[0], xs[1])
+        self.assertLess(xs[1], xs[2])
+        self.assertGreater(xs[1], 20)                             # 中点已扫到条内部
+
     def test_bar_glint_skipped_when_too_late(self):
         base = intro_params("zh", logo="svg", hook="选模型，[不再靠猜]。")
         marks = dict(base["marks"], rise_at=base["marks"]["highlight_at"] + 0.5 + 0.4)   # 只剩 0.15 s
