@@ -1,4 +1,4 @@
-"""Intro/outro motion graphics: an HTML scene (stage.html) seeked frame by frame in headless Chromium.
+"""Intro/outro and kinetic chapter card motion graphics: an HTML scene seeked frame by frame in headless Chromium.
 
 Each frame is a transparent 1920x1080 PNG that the renderer composites between the backdrop and the
 browser window. Timing comes from the timeline's `stage` marks, so the logo lock lines up with the
@@ -11,10 +11,14 @@ import mimetypes
 import re
 from pathlib import Path
 
-from vlib.config import hex_rgb, resolve
+from vlib.config import hex_rgb, resolve, style_of
+from vlib.timeline import CARD
 
 FPS = 30
-TEMPLATE = Path(__file__).with_name("stage.html")
+TEMPLATES = {"cinematic": Path(__file__).with_name("stage.html"), "kinetic": Path(__file__).with_name("kinetic.html")}
+VENDOR = Path(__file__).with_name("vendor") / "gsap"
+GSAP_FILES = ("gsap.min.js", "CustomEase.min.js", "DrawSVGPlugin.min.js")
+FONT_DIR = Path(__file__).with_name("fonts")
 VIEW_W, VIEW_H = 1920, 1080
 DEFAULT_BRAND = (109, 94, 246)
 PALETTES = {
@@ -66,6 +70,30 @@ def _data_uri(path):
     return f"data:{mime};base64,{base64.b64encode(path.read_bytes()).decode('ascii')}"
 
 
+def inline_svg(path):
+    """SVG markup with its XML declaration and DOCTYPE stripped; "" for non-SVG files."""
+    if not path or Path(path).suffix.lower() != ".svg":
+        return ""
+    text = Path(path).read_text(encoding="utf-8-sig")
+    text = re.sub(r"<\?xml[^>]*\?>\s*", "", text, count=1)
+    text = re.sub(r"<!DOCTYPE[^>]*>\s*", "", text, count=1, flags=re.IGNORECASE)
+    return text
+
+
+def template_text(style):
+    """Scene HTML: cinematic is stage.html as-is; kinetic inlines the vendored GSAP scripts."""
+    text = TEMPLATES.get(style, TEMPLATES["cinematic"]).read_text(encoding="utf-8")
+    if style == "kinetic":
+        js = "\n".join((VENDOR / name).read_text(encoding="utf-8") for name in GSAP_FILES)
+        text = text.replace("/*__GSAP__*/", js)
+    return text
+
+
+def _font_uris():
+    return {"en": (FONT_DIR / "Inter-SemiBold.ttf").resolve().as_uri(),
+            "en_bold": (FONT_DIR / "Inter-Bold.ttf").resolve().as_uri()}
+
+
 def pick_logo(config, project):
     """(path, tint): light themes prefer logo_light; a light-on-dark logo is tinted to the text color."""
     light = theme_of(config) == "light"
@@ -80,14 +108,17 @@ def pick_logo(config, project):
     return None, False
 
 
-def scenes(tl, config, project, lang):
-    """Scene parameters for the intro and outro, with marks relative to each scene's start."""
+def scenes(tl, config, project, lang, style="cinematic", fps=FPS):
+    """Scene parameters for the intro and outro (and kinetic chapter cards), with marks relative to
+    each scene's start. Cinematic params are unchanged; kinetic adds its template fields and cards."""
     marks = tl.get("stage") or {}
     logo, tint = pick_logo(config, project)
     base = {"lang": lang, "colors": palette(config),
             "logo": _data_uri(logo) if logo else "", "logo_tint": tint,
             "logo_aspect": logo_aspect(logo) if logo else 1.0,
             "brand_name": str(config.get("brand_name") or config.get("window_title") or config.get("slug") or "")}
+    if style == "kinetic":
+        base.update({"style": "kinetic", "fps": fps, "logo_svg": inline_svg(logo), "fonts": _font_uris()})
     out = {}
     intro = marks.get("intro")
     if intro:
@@ -101,16 +132,20 @@ def scenes(tl, config, project, lang):
         out["outro"] = dict(base, mode="outro", start=outro["start"], duration=round(outro["end"] - outro["start"], 3),
                             marks=rel, title=card.get("title", ""), subtitle=card.get("subtitle", ""),
                             url=str(config.get("repo") or ""), legal=lang_text(config.get("legal"), lang))
+    if style == "kinetic":
+        for card in marks.get("cards") or []:
+            out[f"card-{card['id']}"] = dict(base, mode="card", start=card["start"], duration=CARD,
+                                             number=card["number"], total=card["total"], title=card["title"], marks={})
     return out
 
 
 def scene_key(params):
-    blob = TEMPLATE.read_text(encoding="utf-8") + json.dumps(params, sort_keys=True, ensure_ascii=False)
+    blob = template_text(params.get("style", "cinematic")) + json.dumps(params, sort_keys=True, ensure_ascii=False)
     return hashlib.sha1(blob.encode("utf-8")).hexdigest()[:16]
 
 
 def frame_count(params):
-    return max(1, round(params["duration"] * FPS))
+    return max(1, round(params["duration"] * params.get("fps", FPS)))
 
 
 def render_scene(params, out_dir, page=None):
@@ -119,27 +154,30 @@ def render_scene(params, out_dir, page=None):
     out_dir.mkdir(parents=True, exist_ok=True)
     for old in out_dir.glob("*.png"):
         old.unlink()
-    html = TEMPLATE.read_text(encoding="utf-8").replace(
+    html = template_text(params.get("style", "cinematic")).replace(
         "/*__STAGE__*/", "window.STAGE = " + json.dumps(params, ensure_ascii=False).replace("</", "<\\/") + ";")
     scene = out_dir / "scene.html"
     scene.write_text(html, encoding="utf-8")
-    count = frame_count(params)
+    count, fps = frame_count(params), params.get("fps", FPS)
     page.goto(scene.resolve().as_uri())
     page.evaluate("() => window.ready")
     for n in range(count):
-        page.evaluate("t => window.seek(t)", n / FPS)
+        page.evaluate("t => window.seek(t)", n / fps)
         page.screenshot(path=str(out_dir / f"{n:05d}.png"), omit_background=True)
     return count
 
 
-def ensure_stage(tl, config, project, lang, cache):
-    """Render (or reuse) the intro/outro frames; returns {kind: {"dir", "start", "count"}}."""
+def ensure_stage(tl, config, project, lang, cache, fps=FPS):
+    """Render (or reuse) the stage frames for the config's style;
+    returns {kind: {"dir", "start", "count", "fps"}}."""
+    style = style_of(config)
     root = Path(cache) / "stage"
     todo, result = [], {}
-    for kind, params in scenes(tl, config, project, lang).items():
+    for kind, params in scenes(tl, config, project, lang, style=style, fps=fps).items():
         out_dir = root / kind
         key, count = scene_key(params), frame_count(params)
-        result[kind] = {"dir": str(out_dir), "start": params["start"], "count": count}
+        result[kind] = {"dir": str(out_dir), "start": params["start"], "count": count,
+                        "fps": params.get("fps", FPS)}
         meta = out_dir / "meta.json"
         try:
             current = json.loads(meta.read_text(encoding="utf-8")).get("key") == key

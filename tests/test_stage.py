@@ -5,7 +5,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from vlib.stage import FPS, frame_count, logo_aspect, palette, pick_logo, render_scene, scenes, scene_key
+from vlib.stage import FPS, frame_count, logo_aspect, palette, pick_logo, render_scene, scenes, scene_key, template_text
 
 TL = {
     "total": 20.0,
@@ -16,6 +16,8 @@ TL = {
     "stage": {"intro": {"start": 0.0, "end": 6.0, "logo_lock": 1.1, "hook_at": 2.85, "highlight_at": 3.45, "rise_at": 5.1},
               "outro": {"start": 15.0, "end": 20.0, "logo_at": 17.0, "logo_lock": 18.1}},
 }
+KTL = dict(TL, stage=dict(TL["stage"], cards=[{"id": "a", "start": 6.0, "end": 7.2, "number": 1, "total": 1,
+                                                "title": "搜索"}]))
 
 
 def project_dir(svg=True):
@@ -66,6 +68,35 @@ class StageParamsTest(unittest.TestCase):
         b = scenes(TL, {"logo": "source/logo.svg", "brand_color": "#FF0000"}, root, "en")["intro"]
         self.assertNotEqual(scene_key(a), scene_key(b))
         self.assertEqual(scene_key(a), scene_key(dict(a)))
+
+    def test_kinetic_scenes_include_cards(self):
+        root = project_dir()
+        for lang in ("zh", "en"):
+            out = scenes(KTL, {"logo": "source/logo.svg", "style": "kinetic"}, root, lang, style="kinetic", fps=60)
+            card = out["card-a"]
+            self.assertEqual((card["mode"], card["number"], card["total"], card["title"]), ("card", 1, 1, "搜索"))
+            self.assertEqual(frame_count(card), round(1.2 * 60))
+            self.assertTrue(out["intro"]["logo_svg"].startswith("<svg"))
+            self.assertTrue(out["intro"]["fonts"]["en"].startswith("file:"))
+
+    def test_cinematic_params_unchanged(self):
+        root = project_dir()
+        out = scenes(TL, {"logo": "source/logo.svg"}, root, "en")
+        for key in ("style", "fps", "logo_svg", "fonts"):
+            self.assertNotIn(key, out["intro"])
+
+    def test_scene_key_tracks_fps_and_style(self):
+        root = project_dir()
+        a = scenes(KTL, {"logo": "source/logo.svg"}, root, "en", style="kinetic", fps=30)["intro"]
+        b = scenes(KTL, {"logo": "source/logo.svg"}, root, "en", style="kinetic", fps=60)["intro"]
+        c = scenes(KTL, {"logo": "source/logo.svg"}, root, "en")["intro"]
+        self.assertEqual(len({scene_key(a), scene_key(b), scene_key(c)}), 3)
+
+    def test_kinetic_template_inlines_gsap(self):
+        text = template_text("kinetic")
+        self.assertNotIn("/*__GSAP__*/", text)
+        self.assertIn("GSAP 3.15.1", text)
+        self.assertIn("DrawSVGPlugin", text)
 
 
 class StageRenderTest(unittest.TestCase):

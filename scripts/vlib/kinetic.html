@@ -1,0 +1,37 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<!-- Kinetic motion graphics. Rendered on a transparent 1920x1080 page; Python inlines GSAP and
+     injects window.STAGE, awaits window.ready, then calls window.seek(t) per frame and screenshots.
+     Every frame is a pure function of t so any frame can be rendered in any order. -->
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: transparent; }
+</style>
+<script>/*__GSAP__*/</script>
+<script>/*__STAGE__*/</script>
+</head>
+<body>
+<script>
+(() => {
+  const S = window.STAGE;
+
+  // Inter ships with the repository; STAGE.fonts holds the local file URIs for the two weights.
+  const fonts = document.createElement("style");
+  fonts.textContent =
+    `@font-face { font-family: "Inter"; font-weight: 600; font-style: normal; src: url("${S.fonts.en}") format("truetype"); }\n` +
+    `@font-face { font-family: "Inter"; font-weight: 700; font-style: normal; src: url("${S.fonts.en_bold}") format("truetype"); }`;
+  document.head.appendChild(fonts);
+
+  // Skeleton only: Task 6 replaces this with the paused GSAP master timeline
+  // (window.seek = t => tl.totalTime(t, true)).
+  window.seek = () => {};
+
+  window.ready = (async () => {
+    await document.fonts.ready;
+    await Promise.all([document.fonts.load("600 40px Inter"), document.fonts.load("700 40px Inter")]);
+  })();
+})();
+</script>
+</body>
+</html>
