@@ -27,7 +27,7 @@ vproduce/
 │   ├── check.py          acceptance checks (format, loudness, silence, transcript, SRT)
 │   ├── vlib/             config, storyboard, timeline, voice, record, camera, motion, render, stage, sound, srt
 │   │                     (stage.html = cinematic intro/outro template; kinetic.html = kinetic
-│   │                      intro/outro/chapter-card template; vendor/gsap + fonts/Inter-*.ttf)
+│   │                      intro/outro/chapter-card template; vendor/gsap + fonts/Inter-*.ttf, NotoSansSC-VF.ttf)
 │   └── tools/            encode_ab.py (dev-only kinetic encode calibration tool)
 ├── references/
 │   ├── arcade-style.md   visual, motion, typography and audio spec
@@ -63,7 +63,7 @@ CLI `--url` / `--page` overrides `project.json → page`; relative CLI paths are
 - Playwright Chromium: `python -m playwright install chromium`.
 - `ffmpeg` and `ffprobe` on `PATH`.
 - Network access for edge-tts narration synthesis. `check.py` uses an offline faster-whisper `base` model (`HF_HUB_OFFLINE=1`), so it must already be cached.
-- Fonts: the renderer auto-detects common Windows / macOS / Linux fonts (Segoe UI + 微软雅黑 on Windows). Override any role with `fonts.<role>` in `project.json` when a font is missing (`en`, `en-bold`, `zh`, `mono`).
+- Fonts are bundled for all three styles: Inter (English/numerals) and Noto Sans SC (Chinese) ship in `scripts/vlib/fonts/` (SIL OFL), so every render is identical on any OS. Override any role with `fonts.<role>` in `project.json` (`en`, `en-bold`, `zh`, `zh-bold`, `mono`); OS fonts are only fallbacks.
 
 ## Workflow
 
@@ -112,7 +112,7 @@ Key settings (all relative paths resolve against the project directory):
 | `record.settle_ms` | Extra wait after navigation before the recording clock starts (default 1500 ms) |
 | `record.timeout_ms` | Navigation timeout in ms (default 30000) |
 | `compose.workers` | Parallel frame-render worker processes (default `min(8, cpu_count - 2)`; `1` disables parallelism; env `VPRODUCE_WORKERS` overrides) |
-| `fonts.en`, `fonts.en-bold`, `fonts.zh`, `fonts.mono` | Optional absolute font paths overriding auto-detection |
+| `fonts.en`, `fonts.en-bold`, `fonts.zh`, `fonts.zh-bold`, `fonts.mono` | Optional absolute font paths overriding the bundled fonts (Inter for English/numerals, Noto Sans SC variable font for Chinese; `zh` renders weight 600, `zh-bold` weight 700, `en`/`en-bold` are the two Inter files) |
 
 ### 3. Author `storyboard.json`
 

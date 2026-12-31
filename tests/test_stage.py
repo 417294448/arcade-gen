@@ -77,7 +77,16 @@ class StageParamsTest(unittest.TestCase):
             self.assertEqual((card["mode"], card["number"], card["total"], card["title"]), ("card", 1, 1, "搜索"))
             self.assertEqual(frame_count(card), round(1.2 * 60))
             self.assertTrue(out["intro"]["logo_svg"].startswith("<svg"))
-            self.assertTrue(out["intro"]["fonts"]["en"].startswith("file:"))
+
+    def test_templates_inline_the_bundled_fonts(self):
+        for style in ("cinematic", "kinetic"):
+            text = template_text(style)
+            self.assertNotIn("/*__FONTS__*/", text)
+            self.assertIn('font-family: "Noto Sans SC"', text)
+            self.assertIn('font-family: "Inter"', text)
+            self.assertIn("NotoSansSC-VF.ttf", text)
+            self.assertIn("Inter-SemiBold.ttf", text)
+            self.assertIn("file://", text)
 
     def test_cinematic_params_unchanged(self):
         root = project_dir()

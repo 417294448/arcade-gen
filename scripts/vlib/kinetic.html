@@ -8,6 +8,7 @@
      tweens are built once into one paused timeline and window.seek only sets tl.totalTime(t, true)
      plus the deterministic derived(t) (card flips, counting and URL typing). -->
 <style>
+/*__FONTS__*/
   html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: transparent; }
   body { color: var(--fg); -webkit-font-smoothing: antialiased; text-rendering: geometricPrecision; }
   .zh { font-family: "Noto Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", sans-serif; }
@@ -94,12 +95,6 @@
   const ZH = S.lang === "zh";
   const TYPE_CPS = 28;        // outro URL typing speed, characters per second
 
-  // Inter ships with the repository; STAGE.fonts holds the local file URIs for the two weights.
-  const fonts = document.createElement("style");
-  fonts.textContent =
-    `@font-face { font-family: "Inter"; font-weight: 600; font-style: normal; src: url("${S.fonts.en}") format("truetype"); }\n` +
-    `@font-face { font-family: "Inter"; font-weight: 700; font-style: normal; src: url("${S.fonts.en_bold}") format("truetype"); }`;
-  document.head.appendChild(fonts);
   document.body.className = ZH ? "zh" : "en";
   for (const [k, v] of Object.entries(C)) document.documentElement.style.setProperty(`--${k}`, v);
 
@@ -772,7 +767,12 @@
   window.seek = () => {};
   window.ready = (async () => {
     await document.fonts.ready;
-    await Promise.all([document.fonts.load("600 40px Inter"), document.fonts.load("700 40px Inter")]);
+    // Bundled faces (@font-face injected at the top of <style>) must be loaded before the first layout:
+    // fitWidth and the flip cells measure glyph widths.
+    await Promise.all([
+      document.fonts.load("600 40px Inter"), document.fonts.load("700 40px Inter"),
+      ...[400, 500, 600, 700].map((w) => document.fonts.load(`${w} 40px "Noto Sans SC"`)),
+    ]);
     if (S.logo) { const im = new Image(); im.src = S.logo; await im.decode(); }
     build();
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));

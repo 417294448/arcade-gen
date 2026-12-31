@@ -82,8 +82,9 @@ def inline_svg(path):
 
 
 def template_text(style):
-    """Scene HTML: cinematic is stage.html as-is; kinetic inlines the vendored GSAP scripts."""
+    """Scene HTML with the bundled fonts inlined; kinetic also inlines the vendored GSAP scripts."""
     text = TEMPLATES.get(style, TEMPLATES["cinematic"]).read_text(encoding="utf-8")
+    text = text.replace("/*__FONTS__*/", font_css())
     if style == "kinetic":
         js = "\n".join((VENDOR / name).read_text(encoding="utf-8") for name in GSAP_FILES)
         text = text.replace("/*__GSAP__*/", js)
@@ -92,7 +93,22 @@ def template_text(style):
 
 def _font_uris():
     return {"en": (FONT_DIR / "Inter-SemiBold.ttf").resolve().as_uri(),
-            "en_bold": (FONT_DIR / "Inter-Bold.ttf").resolve().as_uri()}
+            "en_bold": (FONT_DIR / "Inter-Bold.ttf").resolve().as_uri(),
+            "zh": (FONT_DIR / "NotoSansSC-VF.ttf").resolve().as_uri(),
+            "zh_bold": (FONT_DIR / "NotoSansSC-VF.ttf").resolve().as_uri()}
+
+
+def font_css():
+    """@font-face rules for the bundled fonts, inlined into the templates (not scene params, so the
+    cinematic params stay unchanged). Inter is two static faces; Noto Sans SC is one variable file
+    declared at every weight the templates use."""
+    uris = _font_uris()
+    faces = [("Inter", 600, uris["en"]), ("Inter", 700, uris["en_bold"])]
+    faces += [("Noto Sans SC", weight, uris["zh_bold"] if weight == 700 else uris["zh"])
+              for weight in (400, 500, 600, 700)]
+    return "\n".join(f'@font-face {{ font-family: "{family}"; font-style: normal; font-weight: {weight}; '
+                     f'src: url("{uri}") format("truetype"); }}'
+                     for family, weight, uri in faces)
 
 
 def pick_logo(config, project):
@@ -138,7 +154,7 @@ def scenes(tl, config, project, lang, style="cinematic", fps=FPS):
             "logo_aspect": logo_aspect(logo) if logo else 1.0,
             "brand_name": str(config.get("brand_name") or config.get("window_title") or config.get("slug") or "")}
     if style == "kinetic":
-        base.update({"style": "kinetic", "fps": fps, "logo_svg": inline_svg(logo), "fonts": _font_uris(),
+        base.update({"style": "kinetic", "fps": fps, "logo_svg": inline_svg(logo),
                      "colors": dict(base["colors"], bg=backdrop_top(config))})
     out = {}
     intro = marks.get("intro")

@@ -49,24 +49,39 @@ CARD_SCALE, CARD_DROP = 0.12, 70            # chapter card: window shrinks to 0.
 CALLOUT_POP = 0.14                          # kinetic callout scales 0.86 -> 1.0 with a back overshoot
 
 FONT_DIR = Path("C:/Windows/Fonts")
+# Bundled first, for every style: Inter (English/numbers) and the Noto Sans SC variable font (Chinese)
+# make renders identical across machines. The OS paths stay as fallbacks, and project fonts.<role>
+# overrides any of them.
 FONT_CANDIDATES = {
-    "en": [FONT_DIR / "seguisb.ttf",
+    "en": [STAGE_FONT_DIR / "Inter-SemiBold.ttf",
+           FONT_DIR / "seguisb.ttf",
            Path("/System/Library/Fonts/Supplemental/Arial.ttf"),
            Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
            Path("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf")],
-    "en-bold": [FONT_DIR / "seguibl.ttf",
+    "en-bold": [STAGE_FONT_DIR / "Inter-Bold.ttf",
+                FONT_DIR / "seguibl.ttf",
                 Path("/System/Library/Fonts/Supplemental/Arial Bold.ttf"),
                 Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
                 Path("/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf")],
-    "zh": [FONT_DIR / "msyhbd.ttc",
+    "zh": [STAGE_FONT_DIR / "NotoSansSC-VF.ttf",
+           FONT_DIR / "msyhbd.ttc",
            Path("/System/Library/Fonts/PingFang.ttc"),
            Path("/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"),
            Path("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc")],
+    "zh-bold": [STAGE_FONT_DIR / "NotoSansSC-VF.ttf",
+                FONT_DIR / "msyhbd.ttc",
+                Path("/System/Library/Fonts/PingFang.ttc"),
+                Path("/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"),
+                Path("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc")],
     "mono": [FONT_DIR / "consola.ttf",
              Path("/System/Library/Fonts/Menlo.ttc"),
              Path("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"),
              Path("/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf")],
 }
+# Weight of each role when its font carries a variable Weight axis (Noto Sans SC); static fonts
+# (Inter) ignore it. zh (600 SemiBold) sets subtitles, callouts and badges; zh-bold (700) the
+# classic end-card title.
+FONT_WEIGHT = {"en": 600, "en-bold": 700, "zh": 600, "zh-bold": 700}
 FONTS = {}
 SUB_SIZE = {"en": 40, "zh": 42}
 SUB_SIZE_MINIMAL = {"en": 34, "zh": 36}
@@ -75,7 +90,7 @@ POINTER_ACTIONS = {"move", "click", "upload"}
 
 
 def configure_fonts(overrides=None):
-    """Resolve the four font roles from project config or per-OS candidates."""
+    """Resolve the font roles from project config or the bundled / per-OS candidates."""
     overrides = overrides or {}
     resolved = {}
     for kind, candidates in FONT_CANDIDATES.items():
@@ -90,9 +105,23 @@ def configure_fonts(overrides=None):
     font.cache_clear()
 
 
+def _axis_name(axis):
+    name = axis["name"]
+    return name.decode("utf-8", "ignore") if isinstance(name, bytes) else name
+
+
 @lru_cache(maxsize=None)
 def font(kind, size):
-    return ImageFont.truetype(str(FONTS[kind]), size)
+    face = ImageFont.truetype(str(FONTS[kind]), size)
+    weight = FONT_WEIGHT.get(kind)
+    if weight:
+        try:
+            axes = face.get_variation_axes()
+        except (AttributeError, OSError):
+            axes = []
+        if axes:
+            face.set_variation_by_axes([weight if _axis_name(a) == "Weight" else a["default"] for a in axes])
+    return face
 
 
 def text_font(lang, size):
@@ -190,11 +219,7 @@ class Renderer:
         self.tl, self.lang, self.cache = timeline, lang, Path(cache)
         self.config = config or DEFAULTS
         self.style = style_of(self.config)
-        if self.style == "kinetic":
-            configure_fonts({"en": STAGE_FONT_DIR / "Inter-SemiBold.ttf", "en-bold": STAGE_FONT_DIR / "Inter-Bold.ttf",
-                             **(self.config.get("fonts") or {})})
-        else:
-            configure_fonts(self.config.get("fonts"))
+        configure_fonts(self.config.get("fonts"))
         self.brand = hex_rgb(self.config.get("brand_color"), DEFAULT_BRAND)
         self.theme = theme_of(self.config)
         self.fps = fps
@@ -492,7 +517,7 @@ class Renderer:
             logo = self.logo.resize((round(self.logo.width * 0.5), round(self.logo.height * 0.5)), Image.LANCZOS)
             layer.alpha_composite(logo, (round((OUT_W - logo.width) / 2), round(cy - 250)))
         if title:
-            d.text((OUT_W / 2, cy - 40), title, font=text_font(self.lang, 76) if self.lang == "zh" else font("en-bold", 76),
+            d.text((OUT_W / 2, cy - 40), title, font=font("zh-bold", 76) if self.lang == "zh" else font("en-bold", 76),
                    fill=(15, 27, 45, 255) if light else (255, 255, 255, 255), anchor="mm")
         if sub:
             d.text((OUT_W / 2, cy + 50), sub, font=text_font(self.lang, 28),

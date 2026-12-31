@@ -61,7 +61,7 @@ python -m playwright install chromium
 
 - Python 3.12 (3.10+ works).
 - `edge-tts` needs network access to Microsoft's TTS service. `faster-whisper` used by `check.py` runs offline with `HF_HUB_OFFLINE=1` and requires a cached `base` model; `check.py` also needs `ffmpeg`/`ffprobe`.
-- Fonts resolve automatically from common OS locations (Windows `.ttf`/`.ttc` such as Segoe UI and Microsoft YaHei). If a role is missing, set `fonts.en`, `fonts.en-bold`, `fonts.zh`, `fonts.mono` in `project.json` to absolute TTF/OTF/TTC paths.
+- Fonts are bundled in `scripts/vlib/fonts/` for every style: Inter (English/numerals) and the Noto Sans SC variable font (Chinese, SIL OFL). The Pillow renderer resolves `en`/`en-bold`/`zh`/`zh-bold`/`mono` from them first (OS fonts are fallbacks); the stage templates inline `@font-face` rules for the same files. If a role is missing or you want a different face, set `fonts.en`, `fonts.en-bold`, `fonts.zh`, `fonts.zh-bold`, `fonts.mono` in `project.json` to absolute TTF/OTF/TTC paths.
 - Run unit tests from the skill root: `python -m unittest discover -s tests -t . -v` (Playwright and the Python packages are required for the recorder/render tests).
 
 ## Setting up a project
@@ -268,7 +268,7 @@ Re-run the A/B after changing the master format, the kinetic budget or the title
 | `[error] ...: line N en: subtitle needs more than 2 rows` | Sentence too long: shorten it or split into two narration lines; English limit 42 chars/row, Chinese 18 chars/row |
 | `[error] ...: step N: 'camera' needs a selector` or unknown action | Fix step fields; see action table in `storyboard.md` |
 | `[error] source page not found` | Check `project.json → page` path relative to the project directory |
-| `font 'zh' not found` | No CJK font at default locations; set `fonts.zh` (and other roles if needed) to absolute paths in `project.json` |
+| `font 'zh' not found` | The bundled `scripts/vlib/fonts/NotoSansSC-VF.ttf` (or `fonts.zh`) is missing and no OS CJK fallback was found; restore the bundled font or set `fonts.zh` / `fonts.zh-bold` to absolute paths in `project.json` |
 | `RecordError: <chapter>: <selector> not found or not visible` | Selector is wrong, the element is hidden, or a previous step did not open the expected panel; inspect `<cache>/error.png` and the page at 1600×900 |
 | `RecordError: cannot open <target>: ...` or `HTTP 404/500` | URL unreachable, server not started, wrong path/route, or navigation timeout. Start/check the server, verify the `page`/`--url` value, or raise `record.timeout_ms`; for SPAs try `record.wait_until: "networkidle"` and a larger `record.settle_ms` |
 | `[error] record.wait_until must be ...` | Use one of `load`, `domcontentloaded`, `networkidle`, `commit` in `project.json → record.wait_until` |

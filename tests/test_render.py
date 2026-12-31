@@ -4,7 +4,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-from vlib.render import BAR_H, FONTS, OUT_H, OUT_W, SUB_BOTTOM, WIN_X, WIN_Y, Renderer, card_pose
+from vlib.render import BAR_H, FONTS, OUT_H, OUT_W, SUB_BOTTOM, WIN_X, WIN_Y, Renderer, card_pose, font
 from vlib.srt import write_srt
 
 
@@ -188,6 +188,17 @@ class KineticRenderTest(unittest.TestCase):
     def test_kinetic_uses_inter(self):
         Renderer(TIMELINE, self.frames, [], "en", self.cache, config={"style": "kinetic"})
         self.assertEqual(FONTS["en"].name, "Inter-SemiBold.ttf")
+
+    def test_bundled_fonts_are_the_default_for_every_style(self):
+        for style in ("classic", "cinematic", "kinetic"):
+            Renderer(TIMELINE, self.frames, [], "zh", self.cache, config={"style": style})
+            self.assertEqual((FONTS["en"].name, FONTS["en-bold"].name),
+                             ("Inter-SemiBold.ttf", "Inter-Bold.ttf"), style)
+            self.assertEqual((FONTS["zh"].name, FONTS["zh-bold"].name),
+                             ("NotoSansSC-VF.ttf", "NotoSansSC-VF.ttf"), style)
+            # The two Chinese roles are two weights of the variable font, not the same render.
+            self.assertNotEqual(font("zh", 40).getlength("OpenAI 470"),
+                                font("zh-bold", 40).getlength("OpenAI 470"), style)
 
 
 class ThemeAndSubtitleTest(unittest.TestCase):
