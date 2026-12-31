@@ -8,7 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from vlib.config import cache_dir, load_config
+from vlib.config import STYLES, cache_dir, load_config, style_of, target_lufs
 
 FPS = 30.0
 
@@ -58,14 +58,19 @@ def normalize(text, lang):
     return re.sub(r"[^a-z0-9' ]+", " ", text).split()
 
 
-def transcript(mp4, lang, zh_prompt=None):
+def transcript(mp4, lang, zh_prompt=None, span=None):
+    """Whisper transcript; `span` (start, end) limits it to the narrated part so the music-only
+    logo sting and bookend cannot make Whisper hallucinate words."""
     os.environ["HF_HUB_OFFLINE"] = "1"
-    from faster_whisper import WhisperModel
+    from faster_whisper import WhisperModel, decode_audio
     model = WhisperModel("base", device="cpu", compute_type="int8", local_files_only=True)
     options = {"language": lang, "beam_size": 5}
     if lang == "zh":
         options["initial_prompt"] = zh_prompt or "以下是普通话的句子，使用简体中文："
-    segments, _ = model.transcribe(str(mp4), **options)
+    audio = decode_audio(str(mp4), sampling_rate=16000)
+    if span:
+        audio = audio[max(0, int(span[0] * 16000)):int(span[1] * 16000)]
+    segments, _ = model.transcribe(audio, **options)
     return " ".join(seg.text for seg in segments)
 
 
@@ -80,16 +85,20 @@ def parse_srt(path):
     return entries
 
 
-def check(mp4, project=None, lang=None):
+def check(mp4, project=None, lang=None, style=None):
     mp4 = Path(mp4).resolve()
     if lang is None:
         lang = next((code for code in ("zh", "en") if mp4.stem.endswith(f"-{code}")), "en")
     project = Path(project).resolve() if project else Path.cwd()
     config = load_config(project)
+    # style: explicit argument, else the <slug>-<style>-<lang> file name, else project.json
+    style = style or next((s for s in STYLES if mp4.stem.endswith(f"-{s}-{lang}")), None)
+    if style:
+        config["style"] = style
     qa = config.get("qa") or {}
     max_bytes = int(float(qa.get("max_mb", 10)) * 1024 * 1024)
     min_similarity = float(qa.get("min_similarity", 0.85))
-    cache = cache_dir(project, lang)
+    cache = cache_dir(project, lang, style_of(config))
     tl = json.loads((cache / "timeline.json").read_text(encoding="utf-8"))
     sb = json.loads((project / "storyboard.json").read_text(encoding="utf-8-sig"))
     results = []
@@ -105,8 +114,9 @@ def check(mp4, project=None, lang=None):
     report(size <= max_bytes, "size", f"{size / 1e6:.2f} MB (limit {max_bytes / 1e6:.0f} MB)")
 
     lufs, peak = loudness(mp4)
-    ok = lufs is not None and peak is not None and -17 <= lufs <= -15 and peak <= -1.0
-    report(ok, "loudness", f"I={lufs} LUFS, true peak={peak} dBTP")
+    goal = target_lufs(config)
+    ok = lufs is not None and peak is not None and abs(lufs - goal) <= 1.0 and peak <= -1.0
+    report(ok, "loudness", f"I={lufs} LUFS (target {goal:g} ±1), true peak={peak} dBTP")
 
     lines = tl["lines"]
     gaps = silences(mp4)
@@ -117,7 +127,7 @@ def check(mp4, project=None, lang=None):
             bad.append((round(s, 2), round(e, 2), round(inside, 2)))
     report(not bad, "silence", f"{len(gaps)} silence(s) >= 0.9 s detected, {len(bad)} too long {bad}")
 
-    heard = transcript(mp4, lang, qa.get("zh_prompt"))
+    heard = transcript(mp4, lang, qa.get("zh_prompt"), span=(lines[0]["start"] - 0.5, lines[-1]["end"] + 0.5))
     expect = " ".join(l[lang]["text"] for c in sb["chapters"] for l in c["lines"])
     if lang == "zh":
         a, b = list("".join(normalize(expect, lang))), list("".join(normalize(heard, lang)))
@@ -157,8 +167,10 @@ def main():
     ap.add_argument("mp4")
     ap.add_argument("--project", default=".", help="project directory (default: current directory)")
     ap.add_argument("--lang", choices=("en", "zh"), default=None)
+    ap.add_argument("--style", choices=STYLES, default=None,
+                    help="effect style (default: from the file name, else project.json)")
     args = ap.parse_args()
-    sys.exit(0 if check(args.mp4, project=args.project, lang=args.lang) else 1)
+    sys.exit(0 if check(args.mp4, project=args.project, lang=args.lang, style=args.style) else 1)
 
 
 if __name__ == "__main__":

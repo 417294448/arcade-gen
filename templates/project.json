@@ -3,12 +3,26 @@
   "page": "source/output.html",
   "window_title": "output.html",
   "logo": "source/logo-dark.svg",
+  "logo_light": "",
   "brand_color": "#6D5EF6",
-  "background": {"top": "#0B0B1A", "bottom": "#1A1440"},
+  "theme": "dark",
   "repo": "github.com/your-org/your-project",
   "end_card": {
-    "en": {"title": "Clarity, delivered.", "subtitle": "One line · Built for your workflow"},
-    "zh": {"title": "清晰，即刻呈现。", "subtitle": "一句话卖点 · 为你的工作流而生"}
+    "en": {
+      "title": "Clarity, [delivered].",
+      "subtitle": "One line · Built for your workflow"
+    },
+    "zh": {
+      "title": "清晰，[即刻呈现]。",
+      "subtitle": "一句话卖点 · 为你的工作流而生"
+    }
+  },
+  "legal": "",
+  "subtitle": {
+    "style": "plate"
+  },
+  "audio": {
+    "lufs": -14
   },
   "voice": {
     "en": "en-US-AndrewMultilingualNeural",
@@ -19,7 +33,10 @@
   "qa": {
     "max_mb": 10,
     "min_similarity": 0.85,
-    "forbidden_transcripts": {"en": [], "zh": []},
+    "forbidden_transcripts": {
+      "en": [],
+      "zh": []
+    },
     "zh_prompt": "以下是普通话的句子，使用简体中文："
   },
   "record": {

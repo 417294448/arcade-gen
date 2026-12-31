@@ -108,7 +108,7 @@ Validation covers storyboard structure, both languages, subtitle wrapping (EN 42
 | `timeline` | `storyboard.json` + `voice.json` | `timeline.json` (chapters, lines, steps, total) | Rebuilt every run when voice stage or later stages run |
 | `record` | source page (local path or URL) + `timeline.json` | `frames/*.jpg` (3200×1800), `frames.json`, `actions.json`, `record.meta.json` | Reused when `record.meta.json` matches timeline hash + slow mode/factor (`slow_auto` + `slow`) + source signature and last frame covers timeline; `--from record` or `--force-record` forces re-record. Local files include path/mtime/size in the signature (edits invalidate cache); remote URL content changes are not observable, so pass `--from record` or `--force-record` after deploying changes to the same URL |
 | `sound` | `timeline.json`, `actions.json`, `voice/*.wav` | `audio/voice-track.wav`, `audio/bgm.wav` (generated if missing), `audio/{click,whoosh,hit}.wav`, `audio/sfx-track.wav`, `audio/mix.wav` | BGM/SFX wavs are generated once and reused; drop a custom `audio/bgm.wav` to replace music |
-| `compose` | timeline, frames, actions, mix, `project.json` | `<project>/out/<slug>-<lang>.mp4`, `.srt`, `contact-<lang>.jpg`; `.vproduce/cache/logo.png` | Logo rasterized once per source change; frames render in parallel worker processes; if MP4 exceeds `qa.max_mb`, the existing MP4 is transcoded at CRF 28 → 30 → 32 instead of re-rendering frames |
+| `compose` | timeline, frames, actions, mix, `project.json` | `<project>/out/<slug>-<lang>.mp4`, `.srt`, `contact-<lang>.jpg`; `.vproduce/cache/<lang>/stage/{intro,outro}/*.png`, `master.mp4` | Intro/outro HTML scenes are rendered frame by frame in Chromium (cached by template + parameters, ~25–30 s when stale); frames render in parallel worker processes into a near-lossless master; the delivery MP4 is a two-pass encode sized to fill `qa.max_mb` (retries at a lower bitrate if it overshoots) |
 
 Stage invocation notes:
 
@@ -158,7 +158,7 @@ python <skill>\scripts\check.py <project>\out\<slug>-en.mp4 --project <project> 
 - `--project` defaults to the current directory; `--lang` overrides suffix detection.
 - Reads `timeline.json` from `.vproduce/cache/<lang>/` and narration text from `<project>/storyboard.json`.
 - Thresholds come from `project.json → qa`: `max_mb` (10), `min_similarity` (0.85), `forbidden_transcripts`, `zh_prompt`.
-- `transcript` runs faster-whisper `base` offline. For Chinese the initial prompt can include domain terms to improve recognition; `forbidden_transcripts` catches misheard brand names (e.g. `two graph`).
+- `transcript` runs faster-whisper `base` offline. For Chinese the initial prompt can include domain terms to improve recognition; `forbidden_transcripts` catches misheard brand names (e.g. a brand spoken as two separate words).
 
 Manual review checklist:
 
@@ -174,9 +174,11 @@ Manual review checklist:
 - **Change voice, rate or pitch**: edit `project.json → voice` (`en`, `zh`, `rate`, `pitch`). The voice cache hash includes them, so only affected sentences re-synthesize.
 - **Replace BGM**: place a licensed 48 kHz stereo WAV at `<project>/.vproduce/cache/<lang>/audio/bgm.wav`, then run `--from sound` (delete the file to return to procedural BGM). Note the cache is per language; copy to both language folders for both videos.
 - **Change SFX / mix levels**: edit constants in `scripts/vlib/sound.py` (`_sfx_*`, placement gains in `mix`, `BGM_BASE_DB`, loudnorm). Delete the affected `audio/*.wav` and rerun `--from sound`.
-- **Branding**: edit `slug`, `brand_color`, `background`, `logo`, `window_title`, `repo`, `end_card` in `project.json`. Background/gradient glows, click rings, callout pills, badge numbers and end-card pill all follow `brand_color`.
-- **Stage geometry / cursor / subtitle**: constants at the top of `scripts/vlib/render.py` (`WIN_W`, `SUB_BOTTOM`, `SUB_BAND_TOP`, `SUB_SIZE`, intro/outro timings) and `scripts/vlib/camera.py` (`MAX_SCALE`, `CAMERA_MOVE`, `MOVE_LEAD`, arc). Keep `PAGE_W/H = 1600×900` unless you also adjust the recording viewport and layouts.
-- **Quality/size budget**: `qa.max_mb` sets the encode target; `CRF_START/CRF_MAX` in `compose.py` control the retry range. When a render is over budget, `shrink()` transcodes the existing MP4 at a higher CRF (no frame re-render).
+- **Branding**: edit `slug`, `theme`, `brand_color`, `background`, `logo` / `logo_light`, `window_title`, `repo`, `end_card`, `legal` in `project.json`, and the intro `hook` in `storyboard.json`. Backdrop glows, click rings, callout pills, badge numbers, headline highlight bars, URL underline and outro rings all follow `brand_color`.
+- **Effect style**: `style: classic | cinematic` in `project.json`, or `--style` on `build.py` / `preview.py` / `compose.py` / `check.py` for one run. Each style caches separately (`.vproduce/cache/<lang>/` for classic, `.vproduce/cache/cinematic/<lang>/`), so after both have been built once, switching only needs `--from compose` (~3 min). The first cinematic build of a project re-records, because the 3 s logo sting shifts every action.
+- **Cinematic intro/outro motion**: timing marks are constants at the top of `scripts/vlib/timeline.py` (`INTRO_STING`, `LOGO_LOCK`, `RISE`, `OUTRO_LOGO`, …); the look lives in `scripts/vlib/stage.html` (plain HTML/CSS/JS, every style a pure function of `t`). Editing either re-renders the stage frames automatically on the next compose.
+- **Stage geometry / cursor / subtitle**: constants at the top of `scripts/vlib/render.py` (`WIN_W`, `SUB_BOTTOM`, `SUB_BAND_TOP`, `SUB_SIZE`, `SUB_SIZE_MINIMAL`) and `scripts/vlib/camera.py` (`MAX_SCALE`, `CAMERA_MOVE`, `MOVE_LEAD`, arc). Keep `PAGE_W/H = 1600×900` unless you also adjust the recording viewport and layouts.
+- **Quality/size budget**: `qa.max_mb` sets the encode target; `compose.py` computes the video bitrate from it (`SIZE_HEADROOM`, `AUDIO_KBPS`, `MIN/MAX_VIDEO_KBPS`) and re-runs only the two-pass encode from the cached master when a result is over budget (no frame re-render).
 - **Compose speed**: frames render in parallel worker processes (default `min(8, cpu_count - 2)`; override with `project.json → compose.workers` or env `VPRODUCE_WORKERS`, set `1` to disable). The renderer caches callout pills per (text, alpha) and rounded masks, reuses resized crops for repeated source/camera pairs and downscales 2× source crops with BICUBIC; the encode preset is `medium`; the size-retry pass only transcodes video and copies audio. Recording is the remaining bottleneck (`duration × slow`), so tune `--slow` (auto) rather than compose.
 - **Capture resolution (keep 2×)**: `record.py → SCALE = 2` and `render.py → SRC_SCALE = 2` are fixed (3200×1800 source → 1652×929 window). A 1.5× capture mode was prototyped and compared on muse (camera 1.22–1.60×): at 100% viewing the frames were indistinguishable (Laplacian sharpness ratio 0.86–0.92, PSNR 30–35 dB) and recording was ~20% faster (slow 5.0 → 4.0), but 2× nearest-neighbour zoom showed slightly softer 12–13 px gray text at deep zoom, so the decision is to keep 2× for maximum crispness. If capture speed ever becomes critical, revisit that trade-off deliberately; changing either constant requires re-recording all frames.
 
@@ -196,61 +198,18 @@ Manual review checklist:
 | `TTS failed after 3 tries` | edge-tts network failure or invalid voice; check network/voice name and rerun `--from voice` |
 | `transcript` similarity < 0.85 or forbidden phrase heard | Add `tts` pronunciation overrides on the affected line (e.g. brands, acronyms); extend `qa.zh_prompt` with domain terms; rerun voice → build → check |
 | `silence` FAIL | Long gap between narration lines or missing voice; check voice durations and line spans in `timeline.json`; verify mix produced a voice track |
-| `loudness` FAIL | `sound.py` uses two-pass loudnorm targeting −16 LUFS / −1.8 dBTP; check the premix levels, adjust BGM/SFX placement gains or remove a custom `bgm.wav` that dominates |
+| `loudness` FAIL | `sound.py` uses two-pass loudnorm targeting `audio.lufs` (default −14 LUFS) / −1.8 dBTP; check the premix levels, adjust BGM/SFX placement gains or remove a custom `bgm.wav` that dominates |
 | After clicking a nav link the frame is still zoomed on the old menu / new page title is cut | The camera was still pushed in when the client-side route changed. Add `{"do": "camera", "selector": "full"}` ~0.1–0.2 s after the navigation click, and delay the next push-in ~0.8–1.2 s so the new page has loaded |
 | Filter popover / dropdown reappears or stays open on later pages | Close overlays with their toggle button before clicking a navigation link; Escape may not dismiss when focus is outside, and open popovers can persist across client-side navigation |
 | A zoomed camera shot drifts down / shows lower content even though the target is near the top | The renderer nudges `cy` down when the cursor sits in the subtitle band. A chapter with no pointer steps leaves the cursor at its home position (1300, 760), so every zoomed shot in that chapter gets pushed. Make the chapter's first step a `move` to a visible target near the camera subject (it also anchors the callout). `preview.py` flags this as a nudge warning before recording |
 | Callout pill missing or clipped at the window edge | The callout anchors to the chapter's first pointer action. A click in the sidebar, the bottom of the page or the top bar leaves the anchor outside the zoomed view, and anchors near the right edge push the pill off-window. Put a `move` on a main-content element before the click, lower the camera scale, or leave `callout` empty for that chapter. `preview.py` prints the pill rectangle and warns when it falls outside the window |
 | Camera on a wide table row cuts off the model name / first column | A full-width row centers the crop in the middle of the table. Target the first cell (`tr.hit td:first-child`) or the table itself with a moderate scale (≤1.3) so the first column stays in frame |
-| `size` FAIL | Composer already escalated CRF up to 32; shorten chapters or long static holds, or raise `qa.max_mb` if the larger file is acceptable |
+| `size` FAIL | Composer already retried the two-pass encode at lower bitrates; shorten the video or raise `qa.max_mb` if the larger file is acceptable |
 | Build interrupted | Caches persist per stage; resume with `--from <next stage>` |
-| Logo missing in intro/outro | Build prints a warning and renders without logo; verify `project.json → logo` and that the SVG/PNG is visible on a dark background |
-
-## Case study: d2graph-skill Arcade videos
-
-`vproduce/` is the generalized skill distilled from the original one-off `video/` pipeline in this repository (design and implementation records: `video/docs/2026-12-22-arcade-demo-video-design.md`, `video/docs/2026-12-22-arcade-demo-video-plan.md`, `video/README.md`; storyboard copy in `examples/d2graph/storyboard.json`, config in `examples/d2graph/project.json`). Like `video/`, it sits outside the `scripts/package.mjs` `INCLUDE` list and is never packed into `d2graph.zip`; `docs/media/` promotional files are also skipped from the archive.
-
-Final d2graph outputs: 12 chapters, 20 narration lines, 70 steps; 1920×1080 / 30 fps; **71.9 s EN (9.17 MB)** and **64.5 s ZH (8.95 MB)**, each with a matching `.srt`; contact sheets are written to `out/` during the build for review. (The original design targeted 90–100 s; the tuned storyboard landed at ~64–72 s.) Delivered under `docs/media/` as `d2graph-skill-arcade-en.mp4`, `d2graph-skill-arcade-zh.mp4`, matching `.srt` files and a silent 15 s animated `d2graph-skill-arcade-en-highlight.webp`; embedded in all four READMEs (GitHub attachments plus `docs/media` links and durations) and logged in `CHANGELOG.md`.
+| Logo missing in intro/outro | Build prints a warning and falls back to a `brand_name` wordmark; verify `project.json → logo` (and `logo_light` for `theme: light`) |
 
 Case study: `projects/openalternative/` (remote URL `https://openalternative.co/`, 11 chapters, 21 lines, 66.5 s ZH) — lessons: use `record.wait_until: "domcontentloaded"` with `settle_ms: 4500` when analytics keep `load` from settling; scope header clicks with `:visible` because mobile nav copies precede desktop links in the DOM; wait for a slow RSC navigation (~1 s video) before targeting new-page elements; insert `camera full` right after the Collections → Trending link click (client-side route change while zoomed); close the Filters popover via its toggle button before navigating; `restore` (`el.click()`) still works on the hidden "Clear all" button after the popover closes.
 
 Case study: `projects/muse/` (remote URL `https://muse.cloudproduct.top/`, hash-routed bilingual LLM selection SPA, 11 chapters, 22 lines, 49 steps, 81.8 s ZH) — lessons: hide the resting cursor from zoomed shots by making each camera chapter start with a `move` to the camera subject (otherwise the subtitle-band nudge pans the camera); TOC links below the fold still report visible, so click only entries inside the 1600×900 viewport (or whose sidebar auto-scrolled into view); pick sidebars with short TOCs so the target link is on screen; clicking a vendor link resets scroll to the top; a wide table row centers the crop on its middle, so zoom to `tr.hit td:first-child` or the table itself at ≤1.3; top-bar toggles (theme / language) should be preceded by a `move` on content so the callout pill anchors inside the zoomed view; a domain glossary in `qa.zh_prompt` lifts Whisper similarity from ~0.84 to ~0.90 on Chinese narration full of product terms.
 
-Chapter walkthrough (one storyboard for both languages; the page stays English, only narration and subtitles are localized):
 
-| # | id | badge (EN / ZH) | Callout | Real page actions | End-of-chapter state |
-|---|---|---|---|---|---|
-| 0 | `intro` | — | — | Logo fades in, then the browser window rises to the full diagram | untouched |
-| 1 | `page` | One page / 一页即全部 | Single HTML · Offline | Push in on `#viewport` (1.3×); push in on the title-bar filename `header.bar .file` (1.9×); hover `#file` | camera back to `full` |
-| 2 | `canvas` | Canvas / 画布 | Light ↔ Dark | Open Background, push in on panel (1.6×), click Night (`#opt-bg [data-value="4"]`), Escape, view at 1.15× | `restore` background back to Mist (`0`) |
-| 3 | `renderer` | Renderer / 渲染 | SVG ↔ Sketch | Open Renderer, pick Sketch (`#opt-renderer [data-value="sketch"]`), push in on the sketch (1.7×) | `restore` renderer back to SVG |
-| 4 | `styling` | Styling / 样式 | Live styling | Open Border → preset 2; open Lines → preset 4; Escape; view at 1.2× | `restore` via `#look-reset` |
-| 5 | `motion` | Motion / 动效 | Animated flow | Switch to Animated, push in on flowing connections (1.6×), pause / play twice | `restore` back to Static |
-| 6 | `edit` | Edit / 编辑 | Edit in place | Enter edit mode, click the diagram label "Advisory support" at 2.0×, type "Advisory & synod support", Escape, exit edit mode | label edit **kept** for Export / Source |
-| 7 | `branding` | Branding / 品牌 | Logo + signature | Open Brand, upload `source/logo.svg`, choose bottom-right, type signature "Made with d2graph-skill" | logo + signature **kept** for Export / Source |
-| 8 | `focus` | Focus / 专注 | Distraction-free | Hide title, open view menu, switch to Fit, Escape | `restore` title and Fit → Fill |
-| 9 | `export` | Export / 导出 | PNG · SVG · Animated SVG | Switch to Animated, scroll to downloads, push in (1.6×), click PNG @2x, SVG, Animated SVG | Animated still on (reset at the end of Source); camera `full` |
-| 10 | `source` | Source / 源码 | Edits included | Expand D2 source, scroll, push in on `.source-bar` (1.6×), download source, scroll to header | `restore` Animated → Static |
-| 11 | `outro` | — | — | Camera `full`; when the first outro line ends, window fades / scales to the end card (logo, title, subtitle, repo pill) | end card |
-
-To reproduce the d2graph example from this skill:
-
-```powershell
-$ex = "vproduce\examples\d2graph"
-# source/ needs the page, the intro/outro logo and the uploaded Branding logo
-New-Item -ItemType Directory "$ex\source" -Force
-Copy-Item video\source\output.html,video\source\logo-dark.svg,video\source\logo.svg "$ex\source\"
-python vproduce\scripts\build.py --project $ex --lang en
-python vproduce\scripts\check.py "$ex\out\d2graph-skill-en.mp4" --project $ex
-python vproduce\scripts\build.py --project $ex --lang zh
-python vproduce\scripts\check.py "$ex\out\d2graph-skill-zh.mp4" --project $ex
-```
-
-(`logo-dark.svg` is `project.json → logo` for intro/outro; `logo.svg` is uploaded by the Branding chapter. The example folder intentionally ships only config + storyboard; `.vproduce/` and `out/` are git-ignored there.)
-
-Or reuse the same storyboard / config with a page elsewhere (URL or local path):
-
-```powershell
-python vproduce\scripts\build.py --project $ex --url https://example.com/output.html --lang en
-python vproduce\scripts\build.py --project $ex --url ..\video\source\output.html --lang en
-```

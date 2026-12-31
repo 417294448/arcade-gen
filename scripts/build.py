@@ -5,9 +5,11 @@ The framing preview runs automatically before recording (camera crops, subtitle-
 callout placement on the live page, ~1 min; a clean pass is cached) and blocks the recording pass on
 warnings unless --skip-preview is passed. --slow defaults to auto: the recorder calibrates it from
 the measured capture rate. A project directory supplies storyboard.json, project.json (optional) and
-the source page; intermediates live in <project>/.vproduce/cache/<lang>/ and the renders go to
-<project>/out/. Only the Chinese version is built unless the user asks for English (--lang en) or
-both (--lang all).
+the source page; intermediates live in <project>/.vproduce/cache/<lang>/ (classic style) or
+<project>/.vproduce/cache/cinematic/<lang>/ and the renders go to <project>/out/. Only the Chinese
+version is built unless the user asks for English (--lang en) or both (--lang all). --style (or
+project.json "style") picks the effect style: classic (default) or cinematic; an explicitly chosen
+style is added to the output names (<slug>-<style>-<lang>.mp4).
 """
 import argparse
 import hashlib
@@ -21,11 +23,12 @@ from pathlib import Path
 from PIL import Image
 
 from compose import compose
-from vlib.config import cache_dir, is_url, load_config, page_target, resolve
+from vlib.config import (STYLES, cache_dir, is_url, load_config, output_stem, page_target, resolve, style_of,
+                         target_lufs)
 from vlib.preview import preview_is_current, run_preview
 from vlib.record import record
 from vlib.sound import mix
-from vlib.storyboard import load_storyboard, validate
+from vlib.storyboard import load_storyboard, marked_segments, validate
 from vlib.timeline import build_timeline
 from vlib.voice import build_voice
 
@@ -129,6 +132,17 @@ def validate_project(project, page_override=None):
     else:
         if local is not None and not local.exists():
             errors.append(f"source page not found: {local} (set \"page\" in project.json or pass --url)")
+    if "style" in config and str(config["style"]).lower() not in STYLES:
+        errors.append(f"style must be one of {', '.join(STYLES)}")
+    if str(config.get("theme") or "dark").lower() not in ("dark", "light"):
+        errors.append("theme must be dark or light")
+    if str((config.get("subtitle") or {}).get("style") or "plate") not in ("plate", "minimal"):
+        errors.append("subtitle.style must be plate or minimal")
+    for lang, card in (config.get("end_card") or {}).items():
+        try:
+            marked_segments(str((card or {}).get("title", "")))
+        except ValueError as exc:
+            errors.append(f"end_card.{lang}.title: {exc}")
     rec = config.get("record") or {}
     wait_until = rec.get("wait_until", "load")
     if wait_until not in ("load", "domcontentloaded", "networkidle", "commit"):
@@ -147,11 +161,12 @@ def record_needed(cache, tl, slow, source_sig, start, force_record=False):
 
 def run_lang(lang, project, config, start, slow, page_value, force_record=False, skip_preview=False):
     project = Path(project).resolve()
-    cache = cache_dir(project, lang)
+    style = style_of(config)
+    cache = cache_dir(project, lang, style)
     cache.mkdir(parents=True, exist_ok=True)
     first = STAGES.index(start)
     sb = load_storyboard(project / "storyboard.json")
-    print(f"== {lang} ==", flush=True)
+    print(f"== {lang} ({style}) ==", flush=True)
 
     if first <= STAGES.index("voice"):
         vcfg = config.get("voice") or {}
@@ -162,7 +177,7 @@ def run_lang(lang, project, config, start, slow, page_value, force_record=False,
 
     if first <= STAGES.index("timeline"):
         voice = json.loads((cache / "voice.json").read_text(encoding="utf-8"))
-        tl = build_timeline(sb, voice, lang)
+        tl = build_timeline(sb, voice, lang, style)
         (cache / "timeline.json").write_text(json.dumps(tl, ensure_ascii=False, indent=1), encoding="utf-8")
         print(f"  timeline: {tl['total']:.2f}s, {len(tl['steps'])} steps", flush=True)
     else:
@@ -202,17 +217,18 @@ def run_lang(lang, project, config, start, slow, page_value, force_record=False,
     actions = json.loads((cache / "actions.json").read_text(encoding="utf-8"))
     if first <= STAGES.index("sound"):
         print("  sound: mixing bgm, sfx and narration", flush=True)
-        mix(tl, actions, cache, cache / "audio" / "mix.wav")
+        mix(tl, actions, cache, cache / "audio" / "mix.wav", lufs=target_lufs(config))
 
     out_dir = project / "out"
     out_dir.mkdir(exist_ok=True)
-    slug = config.get("slug") or "product-demo"
-    mp4, srt = out_dir / f"{slug}-{lang}.mp4", out_dir / f"{slug}-{lang}.srt"
+    stem = output_stem(config, lang)
+    mp4, srt = out_dir / f"{stem}.mp4", out_dir / f"{stem}.srt"
     if first <= STAGES.index("compose"):
         print("  compose: rendering frames", flush=True)
-        compose(lang, cache, mp4, srt, project=project)
+        compose(lang, cache, mp4, srt, project=project, config=config)
         total = json.loads((cache / "timeline.json").read_text(encoding="utf-8"))["total"]
-        contact_sheet(mp4, out_dir / f"contact-{lang}.jpg", total)
+        sheet = f"contact-{style}-{lang}.jpg" if "style" in config else f"contact-{lang}.jpg"
+        contact_sheet(mp4, out_dir / sheet, total)
     elif not mp4.exists():
         raise SystemExit(f"{lang}: {mp4} missing, run the compose stage first")
     print(f"  done: {mp4}  {srt}", flush=True)
@@ -223,6 +239,8 @@ def main():
     ap.add_argument("--project", default=".", help="project directory (default: current directory)")
     ap.add_argument("--url", "--page", dest="url", default=None,
                     help="page URL (http/https/file) or local HTML path; overrides project.json page")
+    ap.add_argument("--style", choices=STYLES, default=None,
+                    help="effect style: classic (default) or cinematic; overrides project.json style")
     ap.add_argument("--lang", choices=("zh", "en", "all"), default="zh",
                     help="narration language: zh (default), en, or all")
     ap.add_argument("--from", dest="start", choices=STAGES, default="voice")
@@ -242,6 +260,8 @@ def main():
             print(f"[error] {error}", file=sys.stderr)
         raise SystemExit(1)
     page_value = page_override or config["page"]
+    if args.style:
+        config["style"] = args.style
 
     logo = config.get("logo")
     if logo and not resolve(project, logo).exists():
@@ -249,12 +269,13 @@ def main():
 
     if args.validate_only:
         lines = sum(len(c["lines"]) for c in sb["chapters"])
-        slug = config.get("slug") or "product-demo"
+        stem = output_stem(config, "<lang>")
         target, local = page_target(project, page_value)
         print(f"OK: {project}")
         print(f"  storyboard: {len(sb['chapters'])} chapters, {lines} lines")
         print(f"  page: {local if local is not None else target}")
-        print(f"  outputs: out/{slug}-<lang>.mp4, out/{slug}-<lang>.srt")
+        print(f"  style: {style_of(config)}")
+        print(f"  outputs: out/{stem}.mp4, out/{stem}.srt")
         return
 
     langs = ("en", "zh") if args.lang == "all" else (args.lang,)

@@ -31,21 +31,22 @@
 |---|---|
 | `id` | Unique chapter id; also used in voice cache filenames (`voice/<id>-<index>.wav`) |
 | `badge` | `{en, zh}` short chapter label shown next to `NN / total`; empty string for intro/outro |
+| `hook` | Cinematic style, intro chapter only, optional: `{en, zh}` one-line headline shown over the intro narration after the logo sting; wrap the keyword in `[...]` for the brand highlight sweep (e.g. `"选模型，[不再靠猜]。"`). Auto-shrinks to fit; keep it under ~14 CJK chars / ~30 Latin chars |
 | `callout` | `{en, zh}` short annotation pill shown after the first pointer action; empty to hide |
 | `lines` | Non-empty array of narration lines (1–2 per content chapter recommended) |
 | `steps` | Array of page/camera actions (may be empty) |
 
-Ordering convention: **first chapter = intro**, **last chapter = outro**, middle chapters are content chapters and receive automatic badges `01 / N … N / N`. Intro/outro have minimum durations of 4 s / 6 s.
+Ordering convention: **first chapter = intro**, **last chapter = outro**, middle chapters are content chapters and receive automatic badges `01 / N … N / N`. Intro/outro have minimum durations of 4 s / 6 s. In the cinematic style the intro's first line starts after a 3.0 s music-only logo sting and the outro ends 2.6 s after its last line on the bookend logo; the classic style keeps the timings below unchanged.
 
 ### Lines
 
 - `en` and `zh` objects are both required. Each has `text` (shown in subtitles and written to SRT) and optional `tts` (spoken text; defaults to `text`).
 - Use `tts` whenever a brand, acronym or symbol should be pronounced differently from its written form:
-  - `d2graph-skill` → `D-two graph skill` (English) / `D2 Graph Skill` (Chinese)
+  - `acme-app` → `Acme app` (English) / `Acme App` (Chinese)
   - `SVG` → `S V G` if the TTS reads it as a word; numbers, URLs, short product names likewise.
 - Keep labels one line; write concise conversational sentences. Subtitles wrap automatically:
   - English: max 42 characters per row, breaks only at spaces (prefers breaks after `. , ? ! ; :`), max 2 rows.
-  - Chinese: max 18 characters per row, prefers breaks after `，、。；：？！）》」`, never splits inside an ASCII word (e.g. `d2graph-skill`, `HTML`), max 2 rows.
+  - Chinese: max 18 characters per row, prefers breaks after `，、。；：？！）》」`, never splits inside an ASCII word (e.g. `HTML`, `acme-app`), max 2 rows.
   - If a sentence cannot fit two rows the validator reports an error: shorten it or split into two lines.
 
 ### Steps
@@ -88,12 +89,16 @@ Constants in `scripts/vlib/timeline.py`:
 | `STEP_PAD` | 0.4 s | A chapter cannot end sooner than this after its last step |
 | `INTRO_MIN` | 4.0 s | Minimum intro chapter duration |
 | `OUTRO_MIN` | 6.0 s | Minimum outro chapter duration |
+| `INTRO_STING` (cinematic) | 3.0 s | Intro start → first narration line (music-only logo sting) |
+| `LOGO_LOCK` (cinematic) | 1.1 s | Logo reveal completes (riser lands on the hit) |
+| `RISE` (cinematic) | 0.9 s | Browser window rises over the last 0.9 s of the intro |
+| `OUTRO_LOGO` (cinematic) | 2.6 s | Last outro line end → video end (bookend logo hold) |
 
 For each language, narration audio durations are computed first; then chapter spans and step times are laid out on one clock. Therefore English and Chinese chapters have different durations and each language is **recorded separately** so actions always align with their own narration. A sentence line's subtitle span starts at its computed `start` and ends at `start + audio duration`; `check.py` verifies this against the SRT.
 
 ## Authoring a compelling demo
 
-1. **Pick one user-visible story per chapter** (6–12 chapters, ~5–9 s each; target ~70–100 s; the bundled d2graph example has 12 chapters / 20 lines / 70 steps and runs 72 s EN, 64 s ZH). Intro names the product; outro restates value + repo URL. Middle chapters show one feature each with real interaction.
+1. **Pick one user-visible story per chapter** (6–12 chapters, ~5–9 s each; target ~70–100 s). Intro names the product; outro restates value + repo URL. Middle chapters show one feature each with real interaction.
 2. **Narration**: 1–2 short sentences per chapter, present tense, conversational. Mention the product name in the intro and outro. Put the action verb near the start of the sentence because actions are anchored to sentence starts.
 3. **Action timing**: start the main click/upload 0.3–0.6 s after the line starts; open with a `camera` push-in 0–0.4 s after the line starts or immediately, and return to `full` at `line: -1`. Avoid actions on a sentence's last 0.3 s.
 4. **Camera**:
@@ -104,7 +109,7 @@ For each language, narration audio durations are computed first; then chapter sp
    - Each chapter demonstrates a toggle or mode, then resets it at `line: -1` (`restore` or inverse click) before the next chapter starts. This keeps later chapters predictable.
    - Deliberately persistent state (e.g. edited label, uploaded logo, signature) should stay and be referenced by later narration ("edits included", "carries your name") and the outro.
    - When state must be restored, budget ~0.1–0.3 s between restore actions and keep them inside the chapter tail (recording extends the chapter automatically if needed via `STEP_PAD`).
-6. **Callouts**: short 2–4 word phrases near the first pointer action (`Light ↔ Dark`, `SVG ↔ Sketch`, `One click`). Keep one per chapter; leave empty for intro/outro.
+6. **Callouts**: short 2–4 word phrases near the first pointer action (`Light ↔ Dark`, `Night mode`, `One click`). Keep one per chapter; leave empty for intro/outro.
 7. **Speed and rhythm**: each chapter starts its first line 0.5 s after the chapter boundary; after the last line there is 0.6 s tail. If a feature feels rushed, add a short second line rather than stretching a single long line (subtitle cost).
 
 ## Recorder mechanics and caching
@@ -117,9 +122,9 @@ For each language, narration audio durations are computed first; then chapter sp
 
 ## Example
 
-A complete, validated 12-chapter bilingual storyboard lives in [examples/d2graph/storyboard.json](../examples/d2graph/storyboard.json). It demonstrates:
+Complete, validated bilingual storyboards live in [projects/muse/storyboard.json](../projects/muse/storyboard.json) (11 chapters) and [projects/openalternative/storyboard.json](../projects/openalternative/storyboard.json). They demonstrate:
 
-- intro/outro with brand pronunciation `tts` overrides;
-- real click/upload/type/key/scroll/camera/restore steps;
-- per-chapter state reset (theme, renderer, border/line, animated mode, title, fit) and deliberate persistence of edit + branding through export/source chapters;
-- camera push-ins with explicit scales and return-to-full per chapter.
+- real click/scroll/key/camera/restore steps;
+- per-chapter state reset so later chapters stay predictable;
+- camera push-ins with explicit scales and return-to-full per chapter;
+- `tts` overrides where the written text needs a different spoken form.

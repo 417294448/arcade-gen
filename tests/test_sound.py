@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
-from vlib.sound import SR, make_bgm, make_sfx, read_wav, voice_track, write_wav
+from vlib.sound import RISER_SECONDS, SR, ensure_bgm, make_bgm, make_sfx, read_wav, sfx_cues, voice_track, write_wav
 
 
 def db(x):
@@ -32,7 +32,7 @@ class SoundTest(unittest.TestCase):
         self.assertLess(db(data[-200:]), db(data[SR * 4:SR * 6]) - 20)
 
     def test_sfx_kinds(self):
-        for kind in ("click", "whoosh", "hit"):
+        for kind in ("click", "whoosh", "hit", "riser", "shimmer"):
             path = self.tmp / f"{kind}.wav"
             make_sfx(kind, path)
             self.assertGreater(db(read_wav(path)), -20, kind)
@@ -58,6 +58,41 @@ class SoundTest(unittest.TestCase):
         write_wav(path, np.zeros((SR, 2)))
         with wave.open(str(path)) as w:
             self.assertEqual((w.getframerate(), w.getsampwidth(), w.getnchannels()), (48000, 2, 2))
+
+    def test_riser_peaks_at_its_end(self):
+        path = self.tmp / "riser.wav"
+        make_sfx("riser", path)
+        data = read_wav(path)
+        self.assertAlmostEqual(data.shape[0] / SR, RISER_SECONDS, places=2)
+        self.assertGreater(db(data[-SR // 10:]), db(data[:SR // 4]) + 15)
+
+    def test_stage_cues(self):
+        tl = {"total": 30.0,
+              "chapters": [{"id": "intro", "start": 0, "end": 6, "hook": "Go [fast]."}, {"id": "a", "start": 6, "end": 20},
+                           {"id": "outro", "start": 20, "end": 30}],
+              "stage": {"intro": {"logo_lock": 1.1, "highlight_at": 3.4, "rise_at": 5.1},
+                        "outro": {"start": 21, "logo_at": 27, "logo_lock": 28.1}}}
+        cues = sfx_cues(tl, [{"do": "click", "t": 8.0}, {"do": "move", "t": 9.0}])
+        kinds = [(k, round(t, 2)) for k, t, _ in cues]
+        self.assertIn(("click", 8.0), kinds)
+        self.assertNotIn(("click", 9.0), kinds)
+        self.assertIn(("whoosh", 5.0), kinds)            # window rise, not the chapter boundary
+        self.assertIn(("whoosh", 19.75), kinds)
+        self.assertIn(("riser", 0.1), kinds)
+        self.assertIn(("hit", 1.1), kinds)
+        self.assertIn(("shimmer", 3.4), kinds)
+        self.assertIn(("hit", 28.1), kinds)
+        tl["chapters"][0]["hook"] = ""
+        self.assertNotIn("shimmer", [k for k, _, _ in sfx_cues(tl, [])])
+
+    def test_procedural_bgm_tracks_length_but_user_track_is_kept(self):
+        path = self.tmp / "bgm.wav"
+        ensure_bgm(4.0, path)
+        ensure_bgm(6.0, path)
+        self.assertAlmostEqual(read_wav(path).shape[0] / SR, 6.0, places=2)
+        path.with_suffix(".json").unlink()               # now looks like a licensed drop-in
+        ensure_bgm(8.0, path)
+        self.assertAlmostEqual(read_wav(path).shape[0] / SR, 6.0, places=2)
 
 
 if __name__ == "__main__":

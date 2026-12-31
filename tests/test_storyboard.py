@@ -1,10 +1,10 @@
 import unittest
 from pathlib import Path
 
-from vlib.storyboard import load_storyboard, validate, wrap
+from vlib.storyboard import load_storyboard, marked_segments, validate, wrap
 
 ROOT = Path(__file__).resolve().parent.parent
-EXAMPLE = ROOT / "examples" / "d2graph" / "storyboard.json"
+EXAMPLE = ROOT / "projects" / "muse" / "storyboard.json"
 
 
 def chapter(**over):
@@ -19,12 +19,14 @@ class StoryboardTest(unittest.TestCase):
         sb = load_storyboard(EXAMPLE)
         self.assertEqual(validate(sb), [])
         self.assertEqual(sb["chapters"][0]["id"], "intro")
-        self.assertEqual(len(sb["chapters"]), 12)
+        self.assertEqual(len(sb["chapters"]), 11)
 
-    def test_brand_spoken_correctly(self):
+    def test_tts_overrides_are_spoken_forms(self):
         sb = load_storyboard(EXAMPLE)
-        tts = " ".join(l[g]["tts"] for c in sb["chapters"] for l in c["lines"] for g in ("en", "zh"))
-        self.assertNotIn("d2graph", tts.lower())
+        for chapter in sb["chapters"]:
+            for line in chapter["lines"]:
+                for lang in ("en", "zh"):
+                    self.assertTrue(line[lang]["tts"].strip())
 
     def test_tts_defaults_to_text(self):
         sb = load_storyboard(EXAMPLE)
@@ -71,6 +73,20 @@ class StoryboardTest(unittest.TestCase):
     def test_validate_requires_selector_for_click(self):
         sb = {"chapters": [chapter(steps=[{"line": 0, "delay": 0, "do": "click"}])]}
         self.assertTrue(validate(sb))
+
+    def test_marked_segments(self):
+        self.assertEqual(marked_segments("Ship [faster] now."), [("Ship ", False), ("faster", True), (" now.", False)])
+        self.assertEqual(marked_segments("选型[不再纠结]"), [("选型", False), ("不再纠结", True)])
+        for bad in ("a [b", "a] b", "[a [b]]"):
+            with self.assertRaises(ValueError):
+                marked_segments(bad)
+
+    def test_validate_checks_hook_markup(self):
+        ok = {"chapters": [chapter(hook={"en": "Go [fast].", "zh": "[更快]。"})]}
+        self.assertEqual(validate(ok), [])
+        bad = {"chapters": [chapter(hook={"en": "Go [fast.", "zh": "x"})]}
+        self.assertTrue(any("hook en" in e for e in validate(bad)))
+        self.assertTrue(any("'hook' must be" in e for e in validate({"chapters": [chapter(hook="x")]})))
 
 
 if __name__ == "__main__":

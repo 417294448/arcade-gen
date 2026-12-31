@@ -1,0 +1,231 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<!-- Intro/outro motion graphics. Rendered on a transparent 1920x1080 page; Python injects
+     window.STAGE, awaits window.ready, then calls window.seek(t) per frame and screenshots.
+     Every style is a pure function of t so any frame can be rendered in any order. -->
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: transparent; }
+  body { color: var(--fg); -webkit-font-smoothing: antialiased; text-rendering: geometricPrecision; }
+  .zh { font-family: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Noto Sans SC", sans-serif; }
+  .en { font-family: "Segoe UI Variable Display", "Segoe UI", "Inter", "Helvetica Neue", Arial, sans-serif; }
+  .layer { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+  .logo { position: absolute; left: 50%; top: 50%; }
+  .logo .img { position: absolute; inset: 0; background-size: 100% 100%; background-repeat: no-repeat;
+               -webkit-mask-size: 100% 100%; -webkit-mask-repeat: no-repeat; }
+  .logo .shine { position: absolute; inset: 0; -webkit-mask-size: 100% 100%; -webkit-mask-repeat: no-repeat;
+                 background: linear-gradient(105deg, transparent 38%, var(--shine) 50%, transparent 62%);
+                 background-size: 300% 100%; background-repeat: no-repeat; }
+  .logo .word { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); white-space: nowrap;
+                font-weight: 700; letter-spacing: -0.01em; color: var(--fg); }
+  .line { position: absolute; left: 50%; white-space: nowrap; }
+  .headline { font-weight: 700; letter-spacing: -0.01em; color: var(--fg); }
+  .sub { font-weight: 500; color: var(--fg2); }
+  .tok { display: inline-block; white-space: pre; }
+  .hl { position: relative; display: inline-block; isolation: isolate; }
+  .hl .bar { position: absolute; left: -0.14em; right: -0.14em; top: 0.1em; bottom: 0.04em; z-index: -1;
+             background: var(--brand); border-radius: 0.1em; transform-origin: left center; }
+  .url { font-weight: 600; color: var(--fg); letter-spacing: 0.01em; }
+  .url .rule { position: absolute; left: 0; right: 0; bottom: -10px; height: 3px; border-radius: 2px;
+               background: var(--brand); transform-origin: left center; }
+  .ring { position: absolute; left: 50%; top: 50%; border-radius: 50%; border: 3px solid var(--brand); }
+  .legal { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); width: 1500px; text-align: center;
+           font-size: 14px; line-height: 1.4; color: var(--fg2); }
+</style>
+<script>/*__STAGE__*/</script>
+</head>
+<body>
+<script>
+(() => {
+  const S = window.STAGE;
+  const root = document.documentElement.style;
+  for (const [k, v] of Object.entries(S.colors)) root.setProperty(`--${k}`, v);
+  document.body.className = S.lang === "zh" ? "zh" : "en";
+
+  // ---- easing ----------------------------------------------------------------------------
+  const clamp = (x) => Math.max(0, Math.min(1, x));
+  const smooth = (x) => { x = clamp(x); return x * x * (3 - 2 * x); };
+  const outCubic = (x) => 1 - Math.pow(1 - clamp(x), 3);
+  const prog = (t, a, d) => clamp((t - a) / d);
+
+  // ---- builders --------------------------------------------------------------------------
+  const el = (tag, cls, parent) => { const e = document.createElement(tag); if (cls) e.className = cls; (parent || document.body).appendChild(e); return e; };
+
+  function segments(text) {          // "[keyword]" markup -> [{text, hl}]
+    const out = []; let buf = "", hl = false;
+    for (const ch of text || "") {
+      if (ch === "[" || ch === "]") { if (buf) out.push({ text: buf, hl }); buf = ""; hl = ch === "["; }
+      else buf += ch;
+    }
+    if (buf) out.push({ text: buf, hl });
+    return out;
+  }
+
+  // Latin words stay whole, CJK characters animate one by one, spaces are kept as their own tokens.
+  const TOKEN = /[A-Za-z0-9][A-Za-z0-9'’+.\-]*|\s+|./gu;
+
+  function headline(text, cls, size, maxW, parent) {
+    const line = el("div", `line ${cls}`, parent);
+    const toks = [], bars = [];
+    for (const seg of segments(text)) {
+      const host = seg.hl ? el("span", "hl", line) : line;
+      if (seg.hl) bars.push(el("span", "bar", host));
+      for (const piece of seg.text.match(TOKEN) || []) {
+        const tok = el("span", "tok", host);
+        tok.textContent = piece;
+        if (!/^\s+$/.test(piece)) toks.push({ el: tok, hl: seg.hl });
+      }
+    }
+    line.style.fontSize = `${size}px`;
+    while (line.offsetWidth > maxW && size > 24) { size -= 2; line.style.fontSize = `${size}px`; }
+    return { line, toks, bars, size };
+  }
+
+  function logo(heightCap, widthCap, parent) {
+    const wrap = el("div", "logo", parent);
+    let w, h;
+    if (S.logo) {
+      const img = el("div", "img", wrap);
+      if (S.logo_tint) { img.style.webkitMaskImage = `url("${S.logo}")`; img.style.background = "var(--fg)"; }
+      else img.style.backgroundImage = `url("${S.logo}")`;
+      const shine = el("div", "shine", wrap);
+      shine.style.webkitMaskImage = `url("${S.logo}")`;
+      h = Math.min(heightCap, widthCap / S.logo_aspect); w = h * S.logo_aspect;
+      wrap.shine = shine;
+    } else {
+      const word = el("div", "word", wrap);
+      word.textContent = S.brand_name;
+      word.style.fontSize = `${Math.round(heightCap * 0.62)}px`;
+      w = word.offsetWidth; h = heightCap;
+    }
+    Object.assign(wrap.style, { width: `${w}px`, height: `${h}px` });
+    wrap.w = w; wrap.h = h;
+    return wrap;
+  }
+
+  // ---- shared motion ---------------------------------------------------------------------
+  // Logo reveal: soft left-to-right wipe with blur and drift, a light sweep once it locks,
+  // and a slow continuous push-out for as long as it is on screen.
+  function poseLogo(lg, t, start, lock, exitAt, cy) {
+    const e = outCubic(prog(t, start, lock - start));
+    const ex = smooth(prog(t, exitAt, 0.45));
+    const push = 1.06 - 0.06 * outCubic(prog(t, start, Math.max(0.5, exitAt - start)));
+    const p = e * 130 - 10;
+    lg.style.webkitMaskImage = `linear-gradient(90deg, #000 ${p - 22}%, transparent ${p}%)`;
+    lg.style.opacity = (t < start ? 0 : 1) * (1 - ex);
+    lg.style.filter = `blur(${(1 - e) * 8 + ex * 14}px)`;
+    lg.style.transform = `translate(-50%, -50%) translate(${(1 - e) * -30}px, ${cy - 540}px) scale(${push * (1 + 0.06 * ex)})`;
+    if (lg.shine) {
+      const s = prog(t, lock - 0.3, 0.9);
+      lg.shine.style.opacity = s > 0 && s < 1 ? 1 : 0;
+      lg.shine.style.backgroundPosition = `${100 - s * 100}% 0`;
+    }
+  }
+
+  function poseTokens(h, t, at, stagger) {
+    h.toks.forEach((tk, i) => {
+      const e = outCubic(prog(t, at + i * stagger, 0.55));
+      tk.el.style.opacity = e;
+      tk.el.style.transform = `translateY(${(1 - e) * h.size * 0.38}px)`;
+      tk.el.style.filter = e < 1 ? `blur(${(1 - e) * 10}px)` : "none";
+    });
+  }
+
+  function poseHighlight(h, t, at) {
+    const b = smooth(prog(t, at, 0.5));
+    h.bars.forEach((bar) => { bar.style.transform = `scaleX(${b})`; });
+    // A highlighted glyph flips to the contrast color as the bar's leading edge passes its center.
+    const marked = h.toks.filter((tk) => tk.hl);
+    marked.forEach((tk, i) => {
+      const k = clamp((b - (i + 0.5) / marked.length) / 0.08 + 0.5);
+      tk.el.style.color = `color-mix(in srgb, var(--hltext) ${k * 100}%, var(--fg))`;
+    });
+  }
+
+  function poseLine(h, cy, exit) {
+    h.line.style.opacity = 1 - exit;
+    h.line.style.filter = exit > 0 ? `blur(${exit * 10}px)` : "none";
+    h.line.style.transform = `translate(-50%, -50%) translateY(${-exit * 40}px) scale(${1 - 0.04 * exit})`;
+    h.line.style.top = `${cy}px`;
+  }
+
+  const stagger = (h) => (S.lang === "zh" ? 0.045 : 0.075) * Math.min(1, 14 / Math.max(h.toks.length, 1));
+
+  // ---- scenes ----------------------------------------------------------------------------
+  const M = S.marks;
+  let seek;
+  if (S.mode === "intro") {
+    const lg = logo(170, 880);
+    const hook = S.hook ? headline(S.hook, "headline", S.lang === "zh" ? 104 : 96, 1560) : null;
+    const exitAt = hook ? M.hook_at - 0.5 : M.rise_at;
+    seek = (t) => {
+      poseLogo(lg, t, 0.15, M.logo_lock, exitAt, 540);
+      if (hook) {
+        poseTokens(hook, t, M.hook_at, stagger(hook));
+        poseHighlight(hook, t, M.highlight_at);
+        poseLine(hook, 520, smooth(prog(t, M.rise_at, 0.6)));
+      }
+    };
+  } else {
+    const title = S.title ? headline(S.title, "headline", S.lang === "zh" ? 88 : 84, 1560) : null;
+    const sub = S.subtitle ? headline(S.subtitle, "sub", 34, 1400) : null;
+    const url = S.url ? headline(S.url, "url", 34, 1200) : null;
+    let rule = null;
+    if (url) rule = el("div", "rule", url.line);
+    const lg = logo(128, 640);
+    const url2 = S.url ? headline(S.url, "url", 30, 1200) : null;
+    let rule2 = null;
+    if (url2) rule2 = el("div", "rule", url2.line);
+    const rings = [el("div", "ring"), el("div", "ring")];
+    const legal = S.legal ? el("div", "legal") : null;
+    if (legal) legal.textContent = S.legal;
+    const cardOut = M.logo_at - 0.45;
+    const titleSt = title ? stagger(title) : 0;
+    const hlAt = title ? 0.2 + title.toks.length * titleSt + 0.3 : 0;
+    const logoY = url2 ? 500 : 540;
+    seek = (t) => {
+      const exit = smooth(prog(t, cardOut, 0.45));
+      if (title) { poseTokens(title, t, 0.2, titleSt); poseHighlight(title, t, hlAt); poseLine(title, sub ? 470 : 500, exit); }
+      if (sub) {
+        const e = outCubic(prog(t, 0.7, 0.6));
+        poseLine(sub, 560, exit);
+        sub.line.style.opacity = e * (1 - exit);
+        sub.toks.forEach((tk) => { tk.el.style.opacity = 1; tk.el.style.transform = `translateY(${(1 - e) * 16}px)`; });
+      }
+      if (url) {
+        const e = outCubic(prog(t, 1.0, 0.5));
+        poseLine(url, sub ? 650 : 610, exit);
+        url.line.style.opacity = e * (1 - exit);
+        url.toks.forEach((tk) => { tk.el.style.opacity = 1; });
+        rule.style.transform = `scaleX(${smooth(prog(t, 1.1, 0.6))})`;
+      }
+      poseLogo(lg, t, M.logo_at, M.logo_lock, 1e9, logoY);
+      rings.forEach((ring, i) => {
+        const r = prog(t, M.logo_lock - 0.05 + i * 0.25, 1.5);
+        const d = lg.w * 0.55 + outCubic(r) * 1500;
+        Object.assign(ring.style, { width: `${d}px`, height: `${d}px`, opacity: r > 0 && r < 1 ? (1 - r) * 0.55 : 0,
+                                    transform: `translate(-50%, -50%) translateY(${logoY - 540}px)` });
+      });
+      if (url2) {
+        const e = outCubic(prog(t, M.logo_lock - 0.1, 0.5));
+        poseLine(url2, logoY + lg.h / 2 + 70, 0);
+        url2.line.style.opacity = e;
+        url2.toks.forEach((tk) => { tk.el.style.opacity = 1; });
+        rule2.style.transform = `scaleX(${smooth(prog(t, M.logo_lock + 0.1, 0.6))})`;
+      }
+      if (legal) legal.style.opacity = 0.75 * smooth(prog(t, M.logo_at + 0.3, 0.6));
+    };
+  }
+
+  window.seek = seek;
+  window.ready = (async () => {
+    await document.fonts.ready;
+    if (S.logo) { const im = new Image(); im.src = S.logo; await im.decode(); }
+    seek(0);
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  })();
+})();
+</script>
+</body>
+</html>

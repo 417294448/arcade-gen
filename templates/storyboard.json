@@ -2,32 +2,91 @@
   "chapters": [
     {
       "id": "intro",
-      "badge": {"en": "", "zh": ""},
-      "callout": {"en": "", "zh": ""},
+      "badge": {
+        "en": "",
+        "zh": ""
+      },
+      "callout": {
+        "en": "",
+        "zh": ""
+      },
+      "hook": {
+        "en": "Demos, [without the busywork].",
+        "zh": "演示，[一步到位]。"
+      },
       "lines": [
-        {"en": {"text": "Meet product-demo."}, "zh": {"text": "认识 product-demo。"}}
+        {
+          "en": {
+            "text": "Meet product-demo."
+          },
+          "zh": {
+            "text": "认识 product-demo。"
+          }
+        }
       ],
       "steps": []
     },
     {
       "id": "feature",
-      "badge": {"en": "Feature", "zh": "功能"},
-      "callout": {"en": "One click", "zh": "一键完成"},
+      "badge": {
+        "en": "Feature",
+        "zh": "功能"
+      },
+      "callout": {
+        "en": "One click",
+        "zh": "一键完成"
+      },
       "lines": [
-        {"en": {"text": "One click opens the panel."}, "zh": {"text": "一键打开面板。"}}
+        {
+          "en": {
+            "text": "One click opens the panel."
+          },
+          "zh": {
+            "text": "一键打开面板。"
+          }
+        }
       ],
       "steps": [
-        {"line": 0, "delay": 0.3, "do": "click", "selector": "#demo-button"},
-        {"line": 0, "delay": 0.4, "do": "camera", "selector": "#demo-panel", "scale": 1.6},
-        {"line": -1, "delay": 0.0, "do": "camera", "selector": "full"}
+        {
+          "line": 0,
+          "delay": 0.3,
+          "do": "click",
+          "selector": "#demo-button"
+        },
+        {
+          "line": 0,
+          "delay": 0.4,
+          "do": "camera",
+          "selector": "#demo-panel",
+          "scale": 1.6
+        },
+        {
+          "line": -1,
+          "delay": 0.0,
+          "do": "camera",
+          "selector": "full"
+        }
       ]
     },
     {
       "id": "outro",
-      "badge": {"en": "", "zh": ""},
-      "callout": {"en": "", "zh": ""},
+      "badge": {
+        "en": "",
+        "zh": ""
+      },
+      "callout": {
+        "en": "",
+        "zh": ""
+      },
       "lines": [
-        {"en": {"text": "product-demo. Built for your workflow."}, "zh": {"text": "product-demo，为你的工作流而生。"}}
+        {
+          "en": {
+            "text": "product-demo. Built for your workflow."
+          },
+          "zh": {
+            "text": "product-demo，为你的工作流而生。"
+          }
+        }
       ],
       "steps": []
     }

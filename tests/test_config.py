@@ -4,7 +4,8 @@ import unittest
 from pathlib import Path
 
 from build import page_signature, record_is_current, record_needed, timeline_hash, validate_project
-from vlib.config import DEFAULTS, cache_dir, hex_rgb, is_url, load_config, page_target, resolve
+from vlib.config import (DEFAULTS, cache_dir, hex_rgb, is_url, load_config, output_stem, page_target, resolve,
+                         style_of, target_lufs)
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -20,12 +21,11 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(config["qa"]["max_mb"], 8)
         self.assertEqual(config["qa"]["min_similarity"], 0.85)
 
-    def test_examples_use_expected_settings(self):
-        config = load_config(ROOT / "examples" / "d2graph")
-        self.assertEqual(config["slug"], "d2graph-skill")
-        self.assertEqual(config["repo"], "github.com/417294448/d2graph-skill")
-        self.assertEqual(config["qa"]["forbidden_transcripts"]["en"], ["two graph"])
-        self.assertEqual(load_config(ROOT / "templates")["slug"], "product-demo")
+    def test_templates_use_expected_settings(self):
+        config = load_config(ROOT / "templates")
+        self.assertEqual(config["slug"], "product-demo")
+        self.assertEqual(config["repo"], "github.com/your-org/your-project")
+        self.assertEqual(config["qa"]["forbidden_transcripts"]["en"], [])
 
     def test_paths_and_colors(self):
         self.assertEqual(resolve("/tmp/p", "source/a.html"), Path("/tmp/p/source/a.html"))
@@ -128,6 +128,31 @@ class RecordNeededTest(unittest.TestCase):
         fixed = self._cache(slow=5.5)
         self.assertTrue(record_is_current(fixed, self.TL, 5.5, "src"))
         self.assertTrue(record_needed(fixed, self.TL, None, "src", "voice"))
+
+
+
+class StyleTest(unittest.TestCase):
+    def test_style_defaults_and_validation(self):
+        self.assertEqual(style_of({}), "classic")
+        self.assertEqual(style_of({"style": "Cinematic"}), "cinematic")
+        self.assertEqual(style_of({"style": "bogus"}), "classic")
+        self.assertNotIn("style", load_config(Path(tempfile.mkdtemp())))
+
+    def test_loudness_follows_style_unless_set(self):
+        self.assertEqual(target_lufs({}), -16.0)
+        self.assertEqual(target_lufs({"style": "cinematic"}), -14.0)
+        self.assertEqual(target_lufs({"style": "cinematic", "audio": {"lufs": -18}}), -18.0)
+
+    def test_output_suffix_only_when_style_chosen(self):
+        self.assertEqual(output_stem({"slug": "muse"}, "zh"), "muse-zh")
+        self.assertEqual(output_stem({"slug": "muse", "style": "classic"}, "zh"), "muse-classic-zh")
+        self.assertEqual(output_stem({"slug": "muse", "style": "cinematic"}, "en"), "muse-cinematic-en")
+
+    def test_cache_dir_per_style(self):
+        root = Path("p")
+        self.assertEqual(cache_dir(root, "zh"), root / ".vproduce" / "cache" / "zh")
+        self.assertEqual(cache_dir(root, "zh", "classic"), root / ".vproduce" / "cache" / "zh")
+        self.assertEqual(cache_dir(root, "zh", "cinematic"), root / ".vproduce" / "cache" / "cinematic" / "zh")
 
 
 if __name__ == "__main__":

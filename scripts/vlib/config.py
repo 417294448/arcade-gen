@@ -5,7 +5,8 @@ A project directory contains:
   storyboard.json   chapters, narration lines and page actions
   source/           the real HTML page plus local assets (logo, uploads)
 
-Work products live under <project>/.vproduce/cache/<lang>/ and <project>/out/.
+Work products live under <project>/.vproduce/cache/<lang>/ (classic style) or
+<project>/.vproduce/cache/<style>/<lang>/ (other styles), and <project>/out/.
 Both JSON files are read as UTF-8 with or without a BOM.
 """
 import copy
@@ -18,13 +19,19 @@ DEFAULTS = {
     "page": "source/output.html",
     "window_title": "output.html",
     "logo": "source/logo-dark.svg",
+    "logo_light": "",
+    "brand_name": "",
     "brand_color": "#6D5EF6",
-    "background": {"top": "#0B0B1A", "bottom": "#1A1440"},
+    "theme": "dark",
+    "background": {},
     "repo": "",
     "end_card": {
         "en": {"title": "", "subtitle": ""},
         "zh": {"title": "", "subtitle": ""},
     },
+    "legal": "",
+    "subtitle": {"style": "plate"},
+    "audio": {},
     "voice": {
         "en": "en-US-AndrewMultilingualNeural",
         "zh": "zh-CN-YunyangNeural",
@@ -107,7 +114,42 @@ def hex_rgb(value, fallback):
         return fallback
 
 
-def cache_dir(project, lang=None):
-    """Cache root or a language-specific cache directory inside the project."""
+def mix_rgb(a, b, k):
+    """Linear blend of two (r, g, b) colors: k=0 -> a, k=1 -> b."""
+    return tuple(round(x + (y - x) * k) for x, y in zip(a, b))
+
+
+# Video effect styles. "style" is deliberately absent from DEFAULTS so `"style" in config` tells
+# whether the project (or a --style override) chose one explicitly.
+STYLES = ("classic", "cinematic")
+DEFAULT_STYLE = "classic"
+STYLE_LUFS = {"classic": -16.0, "cinematic": -14.0}
+
+
+def style_of(config):
+    """The project's effect style: classic (default) or cinematic."""
+    style = str(config.get("style") or DEFAULT_STYLE).lower()
+    return style if style in STYLES else DEFAULT_STYLE
+
+
+def target_lufs(config):
+    """Integrated loudness target: audio.lufs, else the style default (classic -16, cinematic -14)."""
+    try:
+        return float((config.get("audio") or {})["lufs"])
+    except (KeyError, TypeError, ValueError):
+        return STYLE_LUFS[style_of(config)]
+
+
+def output_stem(config, lang):
+    """Output file stem: <slug>-<lang>, or <slug>-<style>-<lang> when a style was chosen explicitly."""
+    slug = config.get("slug") or "product-demo"
+    return f"{slug}-{style_of(config)}-{lang}" if "style" in config else f"{slug}-{lang}"
+
+
+def cache_dir(project, lang=None, style=DEFAULT_STYLE):
+    """Cache root or a language-specific cache directory; non-classic styles get their own subtree
+    so switching styles never invalidates the other style's recording."""
     root = Path(project) / ".vproduce" / "cache"
+    if style != DEFAULT_STYLE:
+        root = root / style
     return root / lang if lang else root

@@ -1,4 +1,5 @@
-"""Procedural background music, UI sound effects, narration track and the final mix."""
+"""Procedural background music, UI sound effects, narration track and the final mix (loudness target
+from project.json audio.lufs, default -14 LUFS)."""
 import json
 import re
 import subprocess
@@ -13,7 +14,8 @@ BEAT = 60.0 / BPM
 BGM_PEAK_DB = -6.0
 SFX_PEAK_DB = -6.0
 BGM_BASE_DB = -20.0
-INTRO_HIT_AT = 1.6
+RISER_SECONDS = 1.0
+SFX_KINDS = ("click", "whoosh", "hit", "riser", "shimmer")
 CHORD_SECONDS = 4 * BEAT
 # Am - F - C - G, one voicing kept in a narrow register so the pad stays soft.
 CHORDS = (
@@ -186,8 +188,37 @@ def _sfx_hit(sr):
     return (body + transient) * np.minimum(1.0, t / 0.004)
 
 
+def _sfx_riser(sr):
+    """Swelling noise band plus an upward tone glide that peaks right at the end (lands on the hit)."""
+    dur = RISER_SECONDS
+    n = round(dur * sr)
+    t = np.arange(n) / sr
+    u = t / dur
+    rng = np.random.default_rng(5)
+    noise = rng.standard_normal(n)
+    spec = np.fft.rfft(noise)
+    freqs = np.fft.rfftfreq(n, 1.0 / sr)
+    hiss = np.fft.irfft(spec * np.exp(-0.5 * ((np.log2(np.maximum(freqs, 1.0)) - np.log2(3000.0)) / 1.2) ** 2), n)
+    hiss /= max(float(np.max(np.abs(hiss))), 1e-9)
+    glide = np.sin(2 * np.pi * np.cumsum(180.0 * (1 + 3 * u ** 2)) / sr)
+    env = u ** 2.2 * np.minimum(1.0, (dur - t) / 0.02)
+    return (0.6 * hiss * u + 0.4 * glide) * env
+
+
+def _sfx_shimmer(sr):
+    """Soft bright chime (stacked partials with a slow decay) for the headline highlight."""
+    dur = 1.4
+    n = round(dur * sr)
+    t = np.arange(n) / sr
+    out = np.zeros(n)
+    for f, a in ((1318.5, 1.0), (1975.5, 0.6), (2637.0, 0.35), (3951.1, 0.18)):
+        out += a * np.sin(2 * np.pi * f * t) * np.exp(-t / (0.5 if f < 2000 else 0.3))
+    return out * np.minimum(1.0, t / 0.006)
+
+
 def make_sfx(kind, path, sr=SR):
-    makers = {"click": _sfx_click, "whoosh": _sfx_whoosh, "hit": _sfx_hit}
+    makers = {"click": _sfx_click, "whoosh": _sfx_whoosh, "hit": _sfx_hit, "riser": _sfx_riser,
+              "shimmer": _sfx_shimmer}
     if kind not in makers:
         raise ValueError(f"unknown sfx kind: {kind}")
     data = _normalize(makers[kind](sr), SFX_PEAK_DB)
@@ -220,7 +251,44 @@ def _place(buf, wav, at, gain_db):
     buf[i0:i0 + seg] += wav[:seg] * db_to_gain(gain_db)
 
 
-def mix(timeline, actions, cache, out_wav):
+def ensure_bgm(total, path):
+    """Generate the procedural BGM, regenerating it when the video length changed.
+
+    A WAV dropped at the same path without the bgm.json marker is treated as a licensed track and kept."""
+    path = Path(path)
+    meta = path.with_suffix(".json")
+    if path.exists():
+        try:
+            info = json.loads(meta.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return  # user-supplied track
+        if not info.get("procedural") or abs(float(info.get("total", 0)) - total) < 1e-3:
+            return
+    make_bgm(total, path)
+    meta.write_text(json.dumps({"procedural": True, "total": total}), encoding="utf-8")
+
+
+def sfx_cues(timeline, actions):
+    """(kind, time, gain_db) for every sound effect: clicks, chapter whooshes and the stage accents."""
+    cues = [("click", a["t"], -14.0) for a in actions if a["do"] == "click"]
+    marks = timeline.get("stage") or {}
+    intro, outro = marks.get("intro"), marks.get("outro")
+    for n, chapter in enumerate(timeline["chapters"][1:]):
+        at = intro["rise_at"] - 0.1 if n == 0 and intro else chapter["start"] - 0.25
+        cues.append(("whoosh", max(0.0, at), -12.0))
+    if intro:
+        # The riser swells into the hit exactly when the logo reveal locks.
+        cues += [("riser", intro["logo_lock"] - RISER_SECONDS, -12.0), ("hit", intro["logo_lock"], -8.0)]
+        if timeline["chapters"][0].get("hook"):
+            cues.append(("shimmer", intro["highlight_at"], -18.0))
+    elif timeline["total"] > 1.6:
+        cues.append(("hit", 1.6, -8.0))
+    if outro:
+        cues += [("riser", outro["logo_lock"] - RISER_SECONDS, -15.0), ("hit", outro["logo_lock"], -10.0)]
+    return cues
+
+
+def mix(timeline, actions, cache, out_wav, lufs=-14.0):
     cache = Path(cache)
     audio = cache / "audio"
     audio.mkdir(parents=True, exist_ok=True)
@@ -228,22 +296,16 @@ def mix(timeline, actions, cache, out_wav):
     bgm_wav = audio / "bgm.wav"
     sfx_wav = audio / "sfx-track.wav"
     voice_track(timeline, cache, voice_wav)
-    if not bgm_wav.exists():
-        make_bgm(timeline["total"], bgm_wav)
+    ensure_bgm(timeline["total"], bgm_wav)
 
-    for kind in ("click", "whoosh", "hit"):
+    for kind in SFX_KINDS:
         if not (audio / f"{kind}.wav").exists():
             make_sfx(kind, audio / f"{kind}.wav")
-    clips = {kind: read_wav(audio / f"{kind}.wav") for kind in ("click", "whoosh", "hit")}
+    clips = {kind: read_wav(audio / f"{kind}.wav") for kind in SFX_KINDS}
     n = round(timeline["total"] * SR)
     sfx = np.zeros((n, 2))
-    for a in actions:
-        if a["do"] == "click":
-            _place(sfx, clips["click"], a["t"], -14.0)
-    for chapter in timeline["chapters"][1:]:
-        _place(sfx, clips["whoosh"], max(0.0, chapter["start"] - 0.25), -12.0)
-    if timeline["total"] > INTRO_HIT_AT:
-        _place(sfx, clips["hit"], INTRO_HIT_AT, -8.0)
+    for kind, at, gain in sfx_cues(timeline, actions):
+        _place(sfx, clips[kind], at, gain)
     write_wav(sfx_wav, sfx)
 
     graph = (
@@ -259,17 +321,18 @@ def mix(timeline, actions, cache, out_wav):
                     "-i", str(voice_wav), "-i", str(bgm_wav), "-i", str(sfx_wav),
                     "-filter_complex", graph, "-map", "[mixout]",
                     "-ar", "48000", "-c:a", "pcm_s16le", str(premix)], check=True)
-    # Two-pass loudnorm: measure the premix first so short/quiet narrations still land on -16 LUFS.
+    # Two-pass loudnorm: measure the premix first so short/quiet narrations still land on the target.
+    target = f"loudnorm=I={lufs:g}:TP=-1.8:LRA=7"
     probe = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(premix), "-af",
-                            "loudnorm=I=-16:TP=-1.8:LRA=7:print_format=json", "-f", "null", "-"],
+                            target + ":print_format=json", "-f", "null", "-"],
                            capture_output=True, text=True)
     m = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", probe.stderr, re.S)
     if m:
         info = json.loads(m.group(0))
-        af = ("loudnorm=I=-16:TP=-1.8:LRA=7"
+        af = (target +
               f":measured_I={info['input_i']}:measured_TP={info['input_tp']}:measured_LRA={info['input_lra']}"
               f":measured_thresh={info['input_thresh']}:offset={info['target_offset']}:linear=true")
     else:
-        af = "loudnorm=I=-16:TP=-1.8:LRA=7"
+        af = target
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(premix), "-af", af + ",aresample=48000",
                     "-ar", "48000", "-c:a", "pcm_s16le", str(out_wav)], check=True)

@@ -1,6 +1,7 @@
 import unittest
 
-from vlib.timeline import GAP, INTRO_MIN, LEAD_IN, OUTRO_MIN, STEP_PAD, TAIL, build_timeline
+from vlib.timeline import (GAP, INTRO_MIN, INTRO_STING, LEAD_IN, LOGO_LOCK, OUTRO_LOGO, OUTRO_MIN, RISE,
+                           STEP_PAD, TAIL, build_timeline)
 
 
 def line(en, zh):
@@ -93,6 +94,42 @@ class TimelineTest(unittest.TestCase):
         self.assertEqual(tl["chapters"][1]["badge"], "画布")
         self.assertEqual(tl["chapters"][1]["callout"], "暗色")
         self.assertEqual(tl["lines"][0]["text"], "你好。")
+
+    def test_classic_layout_has_no_stage(self):
+        tl = build_timeline(SB, voice([1, 2, 2, 1]), "en")
+        self.assertAlmostEqual(tl["lines"][0]["start"], LEAD_IN)
+        self.assertNotIn("stage", tl)
+        self.assertNotIn("hook", tl["chapters"][0])
+        self.assertEqual(tl, build_timeline(SB, voice([1, 2, 2, 1]), "en", "classic"))
+
+    def test_intro_opens_with_music_only_sting(self):
+        tl = build_timeline(SB, voice([1, 2, 2, 1]), "en", "cinematic")
+        self.assertAlmostEqual(tl["lines"][0]["start"], INTRO_STING)
+        intro = tl["stage"]["intro"]
+        self.assertAlmostEqual(intro["logo_lock"], LOGO_LOCK)
+        self.assertLess(intro["hook_at"], tl["lines"][0]["start"])
+        self.assertAlmostEqual(intro["rise_at"], tl["chapters"][0]["end"] - RISE)
+
+    def test_outro_ends_on_logo_bookend(self):
+        tl = build_timeline(SB, voice([1, 2, 2, 3]), "en", "cinematic")
+        last = tl["lines"][-1]
+        outro = tl["stage"]["outro"]
+        self.assertAlmostEqual(tl["total"], max(last["end"] + OUTRO_LOGO, tl["chapters"][-1]["start"] + OUTRO_MIN))
+        self.assertGreater(outro["logo_at"], last["end"])
+        self.assertAlmostEqual(outro["start"], tl["chapters"][-1]["start"])  # single outro line: fade at once
+        self.assertEqual(outro["end"], tl["total"])
+
+    def test_outro_keeps_page_for_first_of_two_lines(self):
+        sb = {"chapters": SB["chapters"][:2] + [dict(SB["chapters"][2], lines=[line("A.", "甲。"), line("B.", "乙。")])]}
+        v = voice([1, 2, 2, 1]) + [{"chapter": "outro", "index": 1, "text": "B.", "file": "f", "duration": 1}]
+        tl = build_timeline(sb, v, "en", "cinematic")
+        outro_lines = [l for l in tl["lines"] if l["chapter"] == "outro"]
+        self.assertAlmostEqual(tl["stage"]["outro"]["start"], outro_lines[0]["end"])
+
+    def test_hook_carried_per_language(self):
+        sb = {"chapters": [dict(SB["chapters"][0], hook={"en": "Go [fast].", "zh": "[更快]。"})] + SB["chapters"][1:]}
+        self.assertEqual(build_timeline(sb, voice([1, 2, 2, 1], "zh"), "zh", "cinematic")["chapters"][0]["hook"], "[更快]。")
+        self.assertEqual(build_timeline(SB, voice([1, 2, 2, 1]), "en", "cinematic")["chapters"][0]["hook"], "")
 
 
 if __name__ == "__main__":

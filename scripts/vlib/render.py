@@ -1,20 +1,29 @@
-"""Compose one 1920x1080 output frame: backdrop, browser window, camera crop, cursor, callout, badge, subtitles."""
+"""Compose one 1920x1080 output frame: backdrop, intro/outro, browser window, camera crop, cursor, callout,
+badge, subtitles.
+
+Two effect styles share everything but the bookends: `classic` (logo fade-in, rising window, static end
+card, slowly drifting backdrop) and `cinematic` (pre-rendered HTML stage frames from stage.py, static
+backdrop)."""
 import bisect
 import math
 from functools import lru_cache
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from vlib.camera import H as PAGE_H, W as PAGE_W, camera_at, camera_keys, cursor_at, ease_in_out
-from vlib.config import DEFAULTS, hex_rgb
+from vlib.config import DEFAULTS, hex_rgb, mix_rgb, style_of
 from vlib.srt import LEAD
+from vlib.stage import FPS as STAGE_FPS, theme_of
 from vlib.storyboard import wrap
+from vlib.timeline import RISE
 
 OUT_W, OUT_H = 1920, 1080
 SRC_SCALE = 2
 DEFAULT_BRAND = (109, 94, 246)
 DEFAULT_BG_TOP, DEFAULT_BG_BOTTOM = (11, 11, 26), (26, 20, 64)
+WHITE = (255, 255, 255)
+BACKDROP_OFFSET = (80, 60)                  # cinematic: fixed crop, a static backdrop costs no bitrate
 
 WIN_W = 1652                                # ~86% of the frame width
 BAR_H = 36
@@ -29,7 +38,7 @@ SUB_BAND_TOP = 860                          # keep camera targets above the subt
 SUB_FADE = 0.12
 CALLOUT_DELAY, CALLOUT_IN, CALLOUT_OUT, CALLOUT_RISE = 0.3, 0.35, 0.4, 12
 BADGE_SLIDE = 0.4
-INTRO_LOGO_END, INTRO_RISE_END, INTRO_RISE = 1.6, 3.2, 120
+INTRO_LOGO_END, INTRO_RISE_END, INTRO_RISE = 1.6, 3.2, 120   # classic intro
 OUTRO_FADE = 0.6
 
 FONT_DIR = Path("C:/Windows/Fonts")
@@ -53,6 +62,8 @@ FONT_CANDIDATES = {
 }
 FONTS = {}
 SUB_SIZE = {"en": 40, "zh": 42}
+SUB_SIZE_MINIMAL = {"en": 34, "zh": 36}
+SUB_STYLES = ("plate", "minimal")
 POINTER_ACTIONS = {"move", "click", "upload"}
 
 
@@ -88,12 +99,30 @@ def rounded_mask(size, radius, corners=(True, True, True, True), ss=4):
     return big.resize((w, h), Image.LANCZOS)
 
 
-def build_backdrop(brand=DEFAULT_BRAND, bg_top=DEFAULT_BG_TOP, bg_bottom=DEFAULT_BG_BOTTOM):
-    """Oversized gradient with two soft brand glows; each frame crops a slowly drifting window of it."""
+def theme_colors(theme, brand):
+    """Default backdrop gradient (top, bottom) for a theme; project.json background overrides it."""
+    if theme == "light":
+        return mix_rgb(WHITE, brand, 0.03), mix_rgb(WHITE, brand, 0.16)
+    return DEFAULT_BG_TOP, DEFAULT_BG_BOTTOM
+
+
+def build_backdrop(brand=DEFAULT_BRAND, bg_top=DEFAULT_BG_TOP, bg_bottom=DEFAULT_BG_BOTTOM, theme="dark"):
+    """Oversized gradient with two soft brand glows (light theme: a brighter wash pooled bottom-right)."""
     w, h = OUT_W + 160, OUT_H + 120
     grad = Image.linear_gradient("L").resize((w, h))
     top, bottom = Image.new("RGB", (w, h), bg_top), Image.new("RGB", (w, h), bg_bottom)
     bg = Image.composite(bottom, top, grad).convert("RGBA")
+    if theme == "light":
+        # Blur only the alpha: blurring RGBA drags the transparent black into the edge and leaves a
+        # grey ring that reads as muddy on a light backdrop.
+        alpha = Image.new("L", (w, h), 0)
+        d = ImageDraw.Draw(alpha)
+        for (gx, gy, r, a) in ((0.12, 0.18, 480, 34), (0.9, 0.95, 720, 110)):
+            d.ellipse((gx * w - r, gy * h - r, gx * w + r, gy * h + r), fill=a)
+        glow = Image.new("RGBA", (w, h), (*brand, 255))
+        glow.putalpha(alpha.filter(ImageFilter.GaussianBlur(220)))
+        return Image.alpha_composite(bg, glow)
+    # Dark theme keeps its original look (the darkened RGBA blur doubles as a vignette).
     glow = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(glow)
     for (gx, gy, r, a) in ((0.18, 0.22, 520, 120), (0.86, 0.82, 600, 95)):
@@ -102,12 +131,12 @@ def build_backdrop(brand=DEFAULT_BRAND, bg_top=DEFAULT_BG_TOP, bg_bottom=DEFAULT
     return Image.alpha_composite(bg, glow)
 
 
-def build_shadow():
+def build_shadow(color=(0, 0, 0), alpha=SHADOW_ALPHA):
     pad = SHADOW_BLUR * 3
     sh = Image.new("L", (WIN_W + 2 * pad, WIN_H + 2 * pad), 0)
     sh.paste(rounded_mask((WIN_W, WIN_H), RADIUS), (pad, pad + 18))
-    sh = sh.filter(ImageFilter.GaussianBlur(SHADOW_BLUR)).point(lambda v: int(v * SHADOW_ALPHA))
-    layer = Image.new("RGBA", sh.size, (0, 0, 0, 255))
+    sh = sh.filter(ImageFilter.GaussianBlur(SHADOW_BLUR)).point(lambda v: int(v * alpha))
+    layer = Image.new("RGBA", sh.size, (*color, 255))
     layer.putalpha(sh)
     return layer, pad
 
@@ -145,17 +174,25 @@ def render_logo(svg, png, width):
 
 
 class Renderer:
-    def __init__(self, timeline, frames, actions, lang, cache, logo=None, config=None):
+    def __init__(self, timeline, frames, actions, lang, cache, logo=None, stage=None, config=None):
         self.tl, self.lang, self.cache = timeline, lang, Path(cache)
         self.config = config or DEFAULTS
         configure_fonts(self.config.get("fonts"))
         self.brand = hex_rgb(self.config.get("brand_color"), DEFAULT_BRAND)
+        self.theme = theme_of(self.config)
+        self.style = style_of(self.config)
+        top, bottom = theme_colors(self.theme, self.brand)
         bg = self.config.get("background") or {}
-        self.bg_top = hex_rgb(bg.get("top"), DEFAULT_BG_TOP)
-        self.bg_bottom = hex_rgb(bg.get("bottom"), DEFAULT_BG_BOTTOM)
+        self.bg_top = hex_rgb(bg.get("top"), top)
+        self.bg_bottom = hex_rgb(bg.get("bottom"), bottom)
         self.window_title = str(self.config.get("window_title") or "")
         self.repo = str(self.config.get("repo") or "")
         self.end_card = self.config.get("end_card") or {}
+        style = str((self.config.get("subtitle") or {}).get("style") or "plate")
+        self.sub_style = style if style in SUB_STYLES else "plate"
+        self.marks = timeline.get("stage") or {}
+        self.stage = stage or {}
+        self._stage_key, self._stage_img = None, None
         self.frames = sorted(frames, key=lambda f: f["t"])
         self.frame_times = [f["t"] for f in self.frames]
         self.actions = sorted(actions, key=lambda a: a["t"])
@@ -163,8 +200,14 @@ class Renderer:
         self.keys = camera_keys(self.actions)
         self.chapters = timeline["chapters"]
         self.content_ids = [c["id"] for c in self.chapters[1:-1]]
-        self.backdrop = build_backdrop(self.brand, self.bg_top, self.bg_bottom)
-        self.shadow, self.shadow_pad = build_shadow()
+        self.backdrop = build_backdrop(self.brand, self.bg_top, self.bg_bottom, self.theme)
+        if self.style == "cinematic":
+            ox, oy = BACKDROP_OFFSET
+            self.backdrop = self.backdrop.crop((ox, oy, ox + OUT_W, oy + OUT_H))
+        if self.theme == "light":
+            self.shadow, self.shadow_pad = build_shadow(mix_rgb((16, 32, 48), self.brand, 0.35), 0.22)
+        else:
+            self.shadow, self.shadow_pad = build_shadow()
         self.win_mask = rounded_mask((WIN_W, WIN_H), RADIUS)
         self.chrome = self._chrome()
         self.cursor, self.cursor_pad = build_cursor()
@@ -209,20 +252,31 @@ class Renderer:
 
     def _subtitle(self, text):
         if text not in self._subs:
-            size = SUB_SIZE[self.lang]
+            minimal = self.sub_style == "minimal"
+            size = (SUB_SIZE_MINIMAL if minimal else SUB_SIZE)[self.lang]
             f = text_font(self.lang, size)
             rows = wrap(text, self.lang)
             gap = round(size * 0.3)
             widths = [ImageDraw.Draw(Image.new("L", (1, 1))).textlength(r, font=f) for r in rows]
             pw, ph = int(max(widths) + 56), int(len(rows) * size + (len(rows) - 1) * gap + 30)
             img = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
-            plate = Image.new("RGBA", (pw, ph), (10, 10, 24, 190))
-            img.paste(plate, (0, 0), rounded_mask((pw, ph), 14))
-            d = ImageDraw.Draw(img)
+            if not minimal:
+                plate = Image.new("RGBA", (pw, ph), (10, 10, 24, 190))
+                img.paste(plate, (0, 0), rounded_mask((pw, ph), 14))
+            glyphs = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+            d = ImageDraw.Draw(glyphs)
             y = 15 + size / 2
             for r, w in zip(rows, widths):
-                d.text(((pw - w) / 2, y), r, font=f, fill=(255, 255, 255, 255), anchor="lm")
+                # minimal: no plate, a thin dark outline keeps white glyphs legible on any page
+                d.text(((pw - w) / 2, y), r, font=f, fill=(255, 255, 255, 255), anchor="lm",
+                       stroke_width=3 if minimal else 0, stroke_fill=(12, 14, 28, 215))
                 y += size + gap
+            if minimal:
+                shadow = glyphs.getchannel("A").filter(ImageFilter.GaussianBlur(6)).point(lambda v: int(v * 0.55))
+                soft = Image.new("RGBA", (pw, ph), (0, 0, 0, 255))
+                soft.putalpha(shadow)
+                img.alpha_composite(soft, (0, 2))
+            img.alpha_composite(glyphs)
             self._subs[text] = img
         return self._subs[text]
 
@@ -375,16 +429,20 @@ class Renderer:
         layer = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
         d = ImageDraw.Draw(layer)
         card = self.end_card.get(self.lang) or self.end_card.get("en") or {}
-        title, sub = card.get("title", ""), card.get("subtitle", "")
+        # "[keyword]" highlight markup belongs to the cinematic end card; classic shows plain text.
+        title = card.get("title", "").replace("[", "").replace("]", "")
+        sub = card.get("subtitle", "")
+        light = self.theme == "light"
         cy = OUT_H / 2 - 40
         if self.logo:
             logo = self.logo.resize((round(self.logo.width * 0.5), round(self.logo.height * 0.5)), Image.LANCZOS)
             layer.alpha_composite(logo, (round((OUT_W - logo.width) / 2), round(cy - 250)))
         if title:
             d.text((OUT_W / 2, cy - 40), title, font=text_font(self.lang, 76) if self.lang == "zh" else font("en-bold", 76),
-                   fill=(255, 255, 255, 255), anchor="mm")
+                   fill=(15, 27, 45, 255) if light else (255, 255, 255, 255), anchor="mm")
         if sub:
-            d.text((OUT_W / 2, cy + 50), sub, font=text_font(self.lang, 28), fill=(196, 200, 228, 255), anchor="mm")
+            d.text((OUT_W / 2, cy + 50), sub, font=text_font(self.lang, 28),
+                   fill=(74, 85, 104, 255) if light else (196, 200, 228, 255), anchor="mm")
         if self.repo:
             url_f = font("mono", 30)
             uw = d.textlength(self.repo, font=url_f)
@@ -393,6 +451,20 @@ class Renderer:
         if alpha < 1.0:
             layer.putalpha(layer.getchannel("A").point(lambda v: int(v * alpha)))
         canvas.alpha_composite(layer)
+
+    def _draw_stage(self, canvas, kind, t):
+        """Composite the pre-rendered intro/outro frame (transparent PNG from stage.html) for time t."""
+        info = self.stage.get(kind)
+        if not info:
+            return
+        n = max(0, min(info["count"] - 1, int((t - info["start"]) * STAGE_FPS + 1e-6)))
+        key = (kind, n)
+        if key != self._stage_key:
+            path = Path(info["dir"]) / f"{n:05d}.png"
+            self._stage_key = key
+            self._stage_img = Image.open(path).convert("RGBA") if path.exists() else None
+        if self._stage_img is not None:
+            canvas.alpha_composite(self._stage_img)
 
     def _draw_subtitle(self, canvas, t):
         for line in self.tl["lines"]:
@@ -408,6 +480,8 @@ class Renderer:
 
     # ---- public --------------------------------------------------------
     def frame(self, t):
+        if self.style == "cinematic":
+            return self._frame_cinematic(t)
         ox = 80 + 60 * math.sin(t / 9.0)
         oy = 60 + 45 * math.cos(t / 11.0)
         canvas = self.backdrop.crop((round(ox), round(oy), round(ox) + OUT_W, round(oy) + OUT_H))
@@ -426,6 +500,27 @@ class Renderer:
             u = ease_in_out((t - fade_at) / OUTRO_FADE)
             self._place_window(canvas, self._window(t, chapter), alpha=1 - u, scale=1 - 0.08 * u)
             self._end_card(canvas, u)
+        else:
+            self._place_window(canvas, self._window(t, chapter))
+        self._draw_subtitle(canvas, t)
+        return canvas.convert("RGB")
+
+    def _frame_cinematic(self, t):
+        canvas = self.backdrop.copy()
+        chapter = self.chapter_at(t)
+        intro, outro = self.marks.get("intro"), self.marks.get("outro")
+        if intro and t < intro["end"]:
+            # Logo sting + hook headline, then the window rises over the last RISE seconds.
+            self._draw_stage(canvas, "intro", t)
+            if t >= intro["rise_at"]:
+                u = ease_in_out((t - intro["rise_at"]) / RISE)
+                self._place_window(canvas, self._window(t, chapter), dy=(1 - u) * INTRO_RISE, alpha=u)
+        elif outro and t >= outro["start"]:
+            # The window shrinks away over the end card; the stage sits underneath it.
+            self._draw_stage(canvas, "outro", t)
+            u = ease_in_out((t - outro["start"]) / OUTRO_FADE)
+            if u < 1.0:
+                self._place_window(canvas, self._window(t, chapter), alpha=1 - u, scale=1 - 0.08 * u)
         else:
             self._place_window(canvas, self._window(t, chapter))
         self._draw_subtitle(canvas, t)

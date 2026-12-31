@@ -1,6 +1,6 @@
 ---
 name: vproduce
-description: "Turn a real single-page web app at a local HTML path or an http(s) URL into a polished Arcade-style product demo video: 1920x1080 MP4 plus SRT subtitles, Chinese narration by default (English on request), smooth camera push-ins, synthetic cursor and click rings, chapter badges, callouts, procedural music/SFX, and automated QA. Use when the user asks to record, script, produce, or refresh a product demo video, product tour, walkthrough, launch video, or Arcade-style screen recording from an HTML page or URL."
+description: "Turn a real single-page web app at a local HTML path or an http(s) URL into a polished Arcade-style product demo video: 1920x1080 MP4 plus SRT subtitles, Chinese narration by default (English on request), smooth camera push-ins, synthetic cursor and click rings, chapter badges, callouts, two selectable effect styles (classic, or cinematic with an HTML motion-graphics logo sting, hook headline and bookend end card), dark or light brand theme, procedural music/SFX, and automated QA. Use when the user asks to record, script, produce, or refresh a product demo video, product tour, walkthrough, launch video, or Arcade-style screen recording from an HTML page or URL."
 ---
 
 # vproduce — Arcade-style product demo videos
@@ -9,7 +9,7 @@ Produce an Arcade-style 1920×1080 product demo video (Chinese by default; Engli
 
 - **Chinese by default**: only the Chinese version is generated unless the user explicitly asks for English (`--lang en`) or both (`--lang all`).
 - Default outputs: `<project>/out/<slug>-zh.mp4` plus matching `.srt` and `contact-zh.jpg`; add `<slug>-en.mp4` / `.srt` / `contact-en.jpg` only when English is requested.
-- Default settings: 1920×1080, 30 fps, H.264 high + AAC, 48 kHz audio, ≤ 10 MB per video; aim for ~70–100 s per language (the bundled d2graph example runs 72 s EN / 64 s ZH).
+- Default settings: 1920×1080, 30 fps, H.264 high (two-pass, bitrate sized to fill the budget) + AAC 128 kbps, 48 kHz audio, −16 LUFS (classic) / −14 LUFS (cinematic), ≤ 10 MB per video; aim for ~70–100 s per language.
 - Typical build time for a ~66 s cut with auto-calibrated `--slow` (~5 on a ~6–7 fps page): voice ~0.2–0.5 min (sentences synthesised concurrently), timeline <1 s, preview ~1 min, record ≈ duration × slow (~5.5 min), sound ~10 s, compose ~1 min → **~8–9 min from scratch**; compose-only rebuilds take ~1 min (parallel workers + transcode retry). `--slow` defaults to `auto`: `record.py` measures the real capture rate (2× capture, 3200×1800) and picks the smallest half-step factor whose effective fps (capture fps × slow) reaches ~34, keeping the product safely ≥ 30. Pass `--slow 6` (or `auto`) explicitly to override; use 10 for heavy/animated pages.
 - **Framing preview runs automatically before recording**: `build.py` checks camera crops, subtitle-band nudges and callout placement on the live page (~1 min, no frame capture) and stops with exit 1 on warnings before spending time recording; pass `--skip-preview` to bypass. A clean preview is cached (`meta.json` keyed by timeline hash + source signature) and reused until the storyboard or page changes. Cached recordings (`record: reusing cached frames`) and `--from sound|compose` skip it.
 - The page can be a **local HTML file** (a copy under `source/` or any local path) or an **http(s) URL** (dev server, staging, production). Point `project.json → page` at it, or override per run with `--url <url-or-path>` / `--page <url-or-path>`.
@@ -25,13 +25,13 @@ vproduce/
 │   ├── preview.py        standalone framing/callout preview CLI (build.py runs the same check)
 │   ├── compose.py        frame renderer + ffmpeg encode + SRT
 │   ├── check.py          acceptance checks (format, loudness, silence, transcript, SRT)
-│   └── vlib/             config, storyboard, timeline, voice, record, camera, render, sound, srt
+│   └── vlib/             config, storyboard, timeline, voice, record, camera, render, stage, sound, srt
+│                         (stage.html = intro/outro motion-graphics template)
 ├── references/
 │   ├── arcade-style.md   visual, motion, typography and audio spec
 │   ├── storyboard.md     storyboard schema, actions, timing and authoring rules
-│   └── operations.md     stage/cache details, QA, tuning, troubleshooting, d2graph case study
-├── templates/            starter project.json and storyboard.json
-└── examples/d2graph/     real 12-chapter bilingual storyboard + project config
+│   └── operations.md     stage/cache details, QA, tuning, troubleshooting, project case studies
+└── templates/            starter project.json and storyboard.json
 ```
 
 ## Project workspace layout
@@ -85,15 +85,22 @@ Key settings (all relative paths resolve against the project directory):
 | `slug` | Output file prefix: `out/<slug>-en.mp4`, `out/<slug>-zh.mp4` |
 | `page` | Source local HTML path (relative to project), `file://`, or `http(s)://` URL. CLI `--url` / `--page` overrides it for one run |
 | `window_title` | Text in the fake browser title bar (e.g. `output.html`; may be empty) |
-| `logo` | Logo asset shown in the intro and end card (SVG or PNG rasterized to 880 px wide; use the light-on-dark variant). Optional |
-| `brand_color` | Hex accent used for glows, click rings, callouts, badges, end-card URL pill |
-| `background.top`, `background.bottom` | Backdrop gradient colors |
-| `repo` | URL / text on the end-card pill; leave empty to omit |
-| `end_card.<lang>.title`, `.subtitle` | Outro end-card copy for `en` and `zh` |
+| `logo` | Logo asset (SVG or PNG; light-on-dark variant) for the intro sting and outro bookend. Optional |
+| `logo_light` | Optional dark-on-light logo for `theme: light`; without it the `logo` is tinted to the theme text color |
+| `brand_name` | Wordmark text used when no logo is configured (falls back to `window_title` / `slug`) |
+| `brand_color` | Hex accent used for glows, click rings, callouts, badges, headline highlight bars, URL underline, outro rings |
+| `theme` | `dark` (default) or `light` (white → brand-tinted backdrop, Peak3-style); drives the backdrop, window shadow and intro/outro colors |
+| `background.top`, `background.bottom` | Optional backdrop gradient override (otherwise derived from `theme` + `brand_color`) |
+| `repo` | URL / text on the end card (underlined) and under the bookend logo; leave empty to omit |
+| `end_card.<lang>.title`, `.subtitle` | Outro end-card copy for `en` and `zh`; wrap a keyword in `[...]` to get the brand highlight sweep, e.g. `"选型[不再纠结]。"` |
+| `legal` | Optional small disclaimer line on the final logo frame (string or `{en, zh}`) |
+| `subtitle.style` | `plate` (default, dark plate) or `minimal` (no plate, outlined white glyphs) |
+| `style` | Effect style: `classic` (default; logo fade-in, rising window, static end card, drifting backdrop) or `cinematic` (3 s logo sting, intro `hook` headline, highlighted end card, bookend logo, static backdrop, riser/hit accents). Setting it (here or with `--style`) adds the style to output names: `<slug>-<style>-<lang>.mp4` |
+| `audio.lufs` | Integrated loudness target for the final mix and `check.py` (default −16 classic, −14 cinematic) |
 | `voice.en`, `voice.zh`, `voice.rate`, `voice.pitch` | edge-tts voice and delivery settings |
-| `qa.max_mb` | Size budget (default 10 MB; when exceeded, the composer transcodes the existing MP4 at higher CRF up to 32 without re-rendering frames) |
+| `qa.max_mb` | Size budget (default 10 MB); the two-pass encode sizes its bitrate to fill ~95% of it, retrying lower if it still overshoots (no frame re-render) |
 | `qa.min_similarity` | Transcript similarity threshold (default 0.85) |
-| `qa.forbidden_transcripts.<lang>` | Phrases that must NOT appear in Whisper output (e.g. `["two graph"]`) |
+| `qa.forbidden_transcripts.<lang>` | Phrases that must NOT appear in Whisper output (e.g. `["wrong phrase"]`) |
 | `qa.zh_prompt` | Whisper initial prompt with domain terms for Chinese transcription |
 | `record.wait_until` | Playwright navigation wait condition for URL/local pages: `load` (default), `domcontentloaded`, `networkidle`, `commit` |
 | `record.settle_ms` | Extra wait after navigation before the recording clock starts (default 1500 ms) |
@@ -108,8 +115,9 @@ The storyboard is the single source of truth for narration, subtitles, page acti
 Conventions enforced by the pipeline:
 
 - **First chapter is the intro**, **last chapter is the outro** (min 4 s / 6 s). Middle chapters are numbered automatically as `NN / total` next to `badge` in the browser chrome.
-- Each content chapter has 1–2 short narration lines and 1–4 seconds of real interaction; target ~70–100 s total with 8–11 content chapters (the bundled example uses 10 content chapters, 20 lines and 70 steps for ~64–72 s).
-- Every line has `en` and `zh` objects with `text` (subtitle + SRT) and optional `tts` (spoken text when the two differ, e.g. `d2graph-skill` → `D-two graph skill`).
+- Cinematic style only: the intro opens with a 3 s music-only logo sting; its narration starts at 3.0 s. Give the intro an optional `hook: {en, zh}` headline (one short punchy line, keyword in `[...]`) shown over the intro narration. The outro holds the bookend logo for 2.6 s after its last line.
+- Each content chapter has 1–2 short narration lines and 1–4 seconds of real interaction; target ~70–100 s total with 8–11 content chapters.
+- Every line has `en` and `zh` objects with `text` (subtitle + SRT) and optional `tts` (spoken text when the two differ, e.g. `my-skill` → `my skill`).
 - Subtitle limits (validated): English ≤ 42 characters per row, Chinese ≤ 18 characters per row, at most 2 rows. Keep English/Chinese lines short; split punctuation cleanly.
 - Steps use `line` (index within the chapter, or `-1` for after the last line) + `delay` seconds. Actions on a sentence should start ~0.3–0.6 s after it starts.
 - **Restore state after each demo**: switch themes, renderer, styles, modes, title visibility and fit back before the chapter ends (`restore` action or inverse `click`). Only deliberately retain edits/branding that later chapters (export, source, outro) need to reference.
@@ -139,6 +147,7 @@ python <skill>/scripts/preview.py --project <project>   # add --strict to fail o
 python <skill>/scripts/build.py --project <project>              # Chinese only (default)
 python <skill>/scripts/build.py --project <project> --lang en    # English only, when requested
 python <skill>/scripts/build.py --project <project> --lang all   # both
+python <skill>/scripts/build.py --project <project> --style cinematic   # cinematic effect style -> out/<slug>-cinematic-zh.mp4
 python <skill>/scripts/build.py --project <project> --from timeline
 python <skill>/scripts/build.py --project <project> --force-record
 python <skill>/scripts/build.py --project <project> --skip-preview   # bypass the automatic framing check
@@ -155,6 +164,7 @@ First pass: run the default build (Chinese), inspect `<project>/out/contact-zh.j
 
 ```bash
 python <skill>/scripts/check.py <project>/out/<slug>-zh.mp4 --project <project>
+python <skill>/scripts/check.py <project>/out/<slug>-cinematic-zh.mp4 --project <project>   # style inferred from the name
 python <skill>/scripts/check.py <project>/out/<slug>-en.mp4 --project <project>   # if English was built
 ```
 
@@ -162,12 +172,12 @@ python <skill>/scripts/check.py <project>/out/<slug>-en.mp4 --project <project> 
 
 - 1920×1080 at ~30 fps with an audio stream;
 - size ≤ `qa.max_mb` (default 10 MB);
-- integrated loudness within −17…−15 LUFS and true peak ≤ −1.0 dBTP;
+- integrated loudness within ±1 LU of `audio.lufs` (default −16 LUFS classic / −14 LUFS cinematic) and true peak ≤ −1.0 dBTP;
 - no narration silence > 0.9 s, and transition gaps ≤ 1.2 s;
 - faster-whisper transcript similarity ≥ `qa.min_similarity` (default 0.85) and no forbidden phrases;
 - SRT entry count and timing aligned with narration lines.
 
-Then do the manual visual check: open the contact sheet, inspect the deepest zoom frames for sharp text, verify subtitles do not cover the active UI, and confirm actions match the narration sentence by sentence. For an existing repo like d2graph-skill, also run the unit tests: `cd vproduce && python -m unittest discover -s tests -t . -v`.
+Then do the manual visual check: open the contact sheet, inspect the deepest zoom frames for sharp text, verify subtitles do not cover the active UI, and confirm actions match the narration sentence by sentence. Also run the unit tests from the skill repository root: `python -m unittest discover -s tests -t . -v`.
 
 ### 6. Deliver
 
@@ -184,7 +194,7 @@ Then do the manual visual check: open the contact sheet, inspect the deepest zoo
 - **Do not fake motion**: type speed and scroll duration are time-stretched by the same `--slow` factor as CSS animations, so the recording clock matches real video time.
 - **No drifting camera**: move the camera only on `camera` steps; do not leave a sentence with an unintended mid-sentence pan. Every chapter returns to `full`.
 - **Subtitles never cover the target**: the renderer nudges the camera up when the cursor target enters the subtitle band, but still verify in the contact sheet; prefer camera targets in the upper 2/3 of the page.
-- **Audio hierarchy**: narration is dominant; BGM is ducked down ~8–10 dB under speech; clicks/whooshes stay well below voice; final mix is normalized to −16 LUFS.
+- **Audio hierarchy**: narration is dominant; BGM is ducked down ~8–10 dB under speech; clicks/whooshes stay well below voice; final mix is normalized to `audio.lufs` (default −16 / −14 LUFS by style).
 - **Deterministic rebuilds**: changing text invalidates TTS cache by content hash; changing line durations/timing, switching `page`/`--url`, or editing a local page invalidates the recording cache (`record.meta.json`); use `--force-record` after remote URL content changes that keep the same timeline.
 - **Respect the page**: `restore` uses JavaScript `el.click()` (no cursor/sound) and is only for returning state at the end of a chapter; visible user actions should be real `click`/`move`/`upload` steps.
 - **Privacy**: edge-tts sends the narration text to Microsoft's TTS service; frames and renders stay local. When the source is an `http(s)` URL, headless Chromium fetches that URL and its assets from the network; do not use private or credential-bearing URLs unless the environment allows it.
@@ -193,4 +203,4 @@ Then do the manual visual check: open the contact sheet, inspect the deepest zoo
 
 - [references/arcade-style.md](references/arcade-style.md) — exact stage, camera, cursor, subtitle, voice, music and QA values.
 - [references/storyboard.md](references/storyboard.md) — schema, all actions, timing model, state restoration, selector and subtitle authoring guide.
-- [references/operations.md](references/operations.md) — end-to-end runbook, scripts, cache invalidation, QA, tuning recipes, troubleshooting and the d2graph-skill case study.
+- [references/operations.md](references/operations.md) — end-to-end runbook, scripts, cache invalidation, QA, tuning recipes, troubleshooting and project case studies.

@@ -29,7 +29,7 @@ def _candidates(text, lang):
     for i in range(1, len(text)):
         prev, nxt = text[i - 1], text[i]
         if prev.isascii() and nxt.isascii() and (prev.isalnum() or nxt.isalnum()) and " " not in (prev, nxt):
-            continue  # never split inside a Latin word such as HTML or d2graph-skill
+            continue  # never split inside a Latin word such as HTML or my-skill
         yield i, 0 if prev in ZH_BREAK_AFTER else 20
 
 
@@ -50,11 +50,46 @@ def wrap(text, lang):
     return best[1]
 
 
+def marked_segments(text):
+    """Split '[keyword]' highlight markup into (segment, highlighted) pairs; raise on bad brackets."""
+    out, buf, inside = [], "", False
+    for ch in text:
+        if ch == "[":
+            if inside:
+                raise ValueError(f"nested '[' in: {text}")
+            if buf:
+                out.append((buf, False))
+            buf, inside = "", True
+        elif ch == "]":
+            if not inside:
+                raise ValueError(f"unmatched ']' in: {text}")
+            if buf:
+                out.append((buf, True))
+            buf, inside = "", False
+        else:
+            buf += ch
+    if inside:
+        raise ValueError(f"unclosed '[' in: {text}")
+    if buf:
+        out.append((buf, False))
+    return out
+
+
 def validate(sb):
     errors = []
     chapters = sb.get("chapters")
     if not isinstance(chapters, list) or not chapters:
         return ["storyboard has no chapters"]
+    hook = chapters[0].get("hook")
+    if hook is not None:
+        if not isinstance(hook, dict):
+            errors.append(f"{chapters[0].get('id', '?')}: 'hook' must be an object with en/zh strings")
+        else:
+            for lang in LANGS:
+                try:
+                    marked_segments(str(hook.get(lang, "")))
+                except ValueError as exc:
+                    errors.append(f"{chapters[0].get('id', '?')}: hook {lang}: {exc}")
     for chapter in chapters:
         cid = chapter.get("id", "?")
         for key in ("id", "badge", "callout", "lines", "steps"):
