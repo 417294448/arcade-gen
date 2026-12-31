@@ -142,6 +142,17 @@ class RecordNeededTest(unittest.TestCase):
         self.assertTrue(record_needed(cache, self.TL, None, "src", "voice", target_fps=34.0))
         self.assertFalse(record_needed(cache, self.TL, None, "src", "voice", target_fps=64.0))
 
+    def test_fixed_slow_cache_tracks_target_fps(self):
+        # 固定 slow 的缓存同样按 target_fps 区分：30 ↔ 60 fps 切换必须重录。
+        cache = self._cache(slow=6.0)
+        meta = json.loads((cache / "record.meta.json").read_text(encoding="utf-8"))
+        (cache / "record.meta.json").write_text(json.dumps(dict(meta, target_fps=34.0)), encoding="utf-8")
+        self.assertTrue(record_is_current(cache, self.TL, 6.0, "src", target_fps=34.0))
+        self.assertFalse(record_is_current(cache, self.TL, 6.0, "src", target_fps=64.0))
+        self.assertTrue(record_needed(cache, self.TL, 6.0, "src", "voice", target_fps=64.0))
+        (cache / "record.meta.json").write_text(json.dumps(dict(meta, target_fps=64.0)), encoding="utf-8")
+        self.assertTrue(record_is_current(cache, self.TL, 6.0, "src", target_fps=64.0))
+
 
 
 class StyleTest(unittest.TestCase):
@@ -191,6 +202,17 @@ class StyleTest(unittest.TestCase):
         (tmp / "project.json").write_text(json.dumps({"styles": ["kinetic"]}), encoding="utf-8")
         errors, _, _ = validate_project(tmp)
         self.assertIn("styles must be an object keyed by style name", errors)
+
+    def test_validate_rejects_non_object_style_blocks(self):
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "source").mkdir()
+        (tmp / "source" / "output.html").write_text("<html></html>", encoding="utf-8")
+        (tmp / "storyboard.json").write_text((ROOT / "templates" / "storyboard.json").read_text(encoding="utf-8"), encoding="utf-8")
+        (tmp / "project.json").write_text(json.dumps({"styles": {"kinetic": None, "cinematic": {"video": "60"}}}),
+                                        encoding="utf-8")
+        errors, _, _ = validate_project(tmp)
+        self.assertIn("styles.kinetic must be an object", errors)
+        self.assertIn("styles.cinematic.video must be an object", errors)
 
 
 if __name__ == "__main__":

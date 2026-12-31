@@ -68,10 +68,10 @@ def record_is_current(cache, tl, slow, source=None, target_fps=AUTO_TARGET_FPS):
     if slow is None:
         if not meta.get("slow_auto"):
             return False
-        # Caches recorded before target_fps was tracked were captured for 34 fps effective.
-        if meta.get("target_fps", AUTO_TARGET_FPS) != target_fps:
-            return False
     elif meta.get("slow") != slow:
+        return False
+    # Caches recorded before target_fps was tracked were captured for 34 fps effective.
+    if meta.get("target_fps", AUTO_TARGET_FPS) != target_fps:
         return False
     if source is not None and meta.get("source") != source:
         return False
@@ -146,6 +146,14 @@ def validate_project(project, page_override=None):
         errors.append(f"style must be one of {', '.join(STYLES)}")
     if "styles" in config and not isinstance(config["styles"], dict):
         errors.append("styles must be an object keyed by style name")
+    elif isinstance(config.get("styles"), dict):
+        for style_name, block in config["styles"].items():
+            if not isinstance(block, dict):
+                errors.append(f"styles.{style_name} must be an object")
+                continue
+            for key in ("video", "qa", "audio"):
+                if key in block and not isinstance(block[key], dict):
+                    errors.append(f"styles.{style_name}.{key} must be an object")
     if str(config.get("theme") or "dark").lower() not in ("dark", "light"):
         errors.append("theme must be dark or light")
     if str((config.get("subtitle") or {}).get("style") or "plate") not in ("plate", "minimal"):

@@ -203,5 +203,5 @@ def ensure_stage(tl, config, project, lang, cache, fps=FPS):
                 meta.write_text(json.dumps({"key": key}), encoding="utf-8")
             browser.close()
     else:
-        print("  stage: reusing cached intro/outro frames", flush=True)
+        print("  stage: reusing cached stage frames", flush=True)
     return result

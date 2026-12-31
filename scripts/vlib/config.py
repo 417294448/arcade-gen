@@ -149,7 +149,7 @@ def apply_style(config):
 
     Idempotent and never mutates the input."""
     style = style_of(config)
-    return _merge(_merge(config, STYLE_FORCED.get(style, {})), (config.get("styles") or {}).get(style, {}))
+    return _merge(_merge(config, STYLE_FORCED.get(style, {})), (config.get("styles") or {}).get(style) or {})
 
 
 def output_stem(config, lang):
