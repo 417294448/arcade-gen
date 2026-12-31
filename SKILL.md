@@ -1,6 +1,6 @@
 ---
 name: vproduce
-description: "Turn a real single-page web app at a local HTML path or an http(s) URL into a polished Arcade-style product demo video: 1920x1080 MP4 plus SRT subtitles, Chinese narration by default (English on request), smooth camera push-ins, synthetic cursor and click rings, chapter badges, callouts, two selectable effect styles (classic, or cinematic with an HTML motion-graphics logo sting, hook headline and bookend end card), dark or light brand theme, procedural music/SFX, and automated QA. Use when the user asks to record, script, produce, or refresh a product demo video, product tour, walkthrough, launch video, or Arcade-style screen recording from an HTML page or URL."
+description: "Turn a real single-page web app at a local HTML path or an http(s) URL into a polished Arcade-style product demo video: 1920x1080 MP4 plus SRT subtitles, Chinese narration by default (English on request), smooth camera push-ins, synthetic cursor and click rings, chapter badges, callouts, three selectable effect styles (classic, or cinematic with an HTML motion-graphics logo sting, hook headline and bookend end card, or kinetic with GSAP kinetic typography, beat-snapped chapter cards, a motion-blurred glide camera and 60 fps delivery when the budget allows), dark or light brand theme, procedural music/SFX, and automated QA. Use when the user asks to record, script, produce, or refresh a product demo video, product tour, walkthrough, launch video, or Arcade-style screen recording from an HTML page or URL."
 ---
 
 # vproduce — Arcade-style product demo videos
@@ -8,9 +8,9 @@ description: "Turn a real single-page web app at a local HTML path or an http(s)
 Produce an Arcade-style 1920×1080 product demo video (Chinese by default; English only when the user asks) from a **real** page. The pipeline scripts the app, captures true 2× frames (3200×1800), draws the cursor / camera / callouts / subtitles in post, mixes narration and procedural music, encodes an MP4, and runs acceptance checks.
 
 - **Chinese by default**: only the Chinese version is generated unless the user explicitly asks for English (`--lang en`) or both (`--lang all`).
-- Default outputs: `<project>/out/<slug>-zh.mp4` plus matching `.srt` and `contact-zh.jpg`; add `<slug>-en.mp4` / `.srt` / `contact-en.jpg` only when English is requested.
-- Default settings: 1920×1080, 30 fps, H.264 high (two-pass, bitrate sized to fill the budget) + AAC 128 kbps, 48 kHz audio, −16 LUFS (classic) / −14 LUFS (cinematic), ≤ 10 MB per video; aim for ~70–100 s per language.
-- Typical build time for a ~66 s cut with auto-calibrated `--slow` (~5 on a ~6–7 fps page): voice ~0.2–0.5 min (sentences synthesised concurrently), timeline <1 s, preview ~1 min, record ≈ duration × slow (~5.5 min), sound ~10 s, compose ~1 min → **~8–9 min from scratch**; compose-only rebuilds take ~1 min (parallel workers + transcode retry). `--slow` defaults to `auto`: `record.py` measures the real capture rate (2× capture, 3200×1800) and picks the smallest half-step factor whose effective fps (capture fps × slow) reaches ~34, keeping the product safely ≥ 30. Pass `--slow 6` (or `auto`) explicitly to override; use 10 for heavy/animated pages.
+- Default outputs: `<project>/out/<slug>-zh.mp4` plus matching `.srt` and `contact-zh.jpg`; add `<slug>-en.mp4` / `.srt` / `contact-en.jpg` only when English is requested. When a style is set explicitly (`--style` or `project.json → style`), the style is part of the names: `<slug>-<style>-<lang>.mp4` / `.srt` / `contact-<style>-<lang>.jpg`.
+- Default settings: 1920×1080, 30 fps (kinetic: 60 fps when the budget allows, else 30 — `video.fps: "auto"`), H.264 high (two-pass, bitrate sized to fill the budget) + AAC 128 kbps, 48 kHz audio, −16 LUFS (classic) / −14 LUFS (cinematic, kinetic), ≤ 10 MB per video (kinetic 20 MB, BT.709 tagged); aim for ~70–100 s per language.
+- Typical build time for a ~66 s cut with auto-calibrated `--slow` (~5 on a ~6–7 fps page): voice ~0.2–0.5 min (sentences synthesised concurrently), timeline <1 s, preview ~1 min, record ≈ duration × slow (~5.5 min), sound ~10 s, compose ~1 min → **~8–9 min from scratch**; compose-only rebuilds take ~1 min (parallel workers + transcode retry). Kinetic at 60 fps is heavier: the capture target rises to 64 fps effective, auto `--slow` hits its 10.0 cap on a ~5 fps page and records longer (~16 min for a ~95 s cut), and compose renders twice the frames (~4–6 min, plus stage frame rendering on first compose) — see [references/operations.md](references/operations.md#kinetic-style). `--slow` defaults to `auto`: `record.py` measures the real capture rate (2× capture, 3200×1800) and picks the smallest half-step factor whose effective fps (capture fps × slow) reaches ~34 (or ~64 for a 60 fps output), keeping the product safely ≥ 30. Pass `--slow 6` (or `auto`) explicitly to override; use 10 for heavy/animated pages.
 - **Framing preview runs automatically before recording**: `build.py` checks camera crops, subtitle-band nudges and callout placement on the live page (~1 min, no frame capture) and stops with exit 1 on warnings before spending time recording; pass `--skip-preview` to bypass. A clean preview is cached (`meta.json` keyed by timeline hash + source signature) and reused until the storyboard or page changes. Cached recordings (`record: reusing cached frames`) and `--from sound|compose` skip it.
 - The page can be a **local HTML file** (a copy under `source/` or any local path) or an **http(s) URL** (dev server, staging, production). Point `project.json → page` at it, or override per run with `--url <url-or-path>` / `--page <url-or-path>`.
 - The page itself is never faked: every click, scroll, upload and typed label happens on the real page in a headless browser. The cursor is drawn in post at the exact recorded action coordinates.
@@ -25,8 +25,10 @@ vproduce/
 │   ├── preview.py        standalone framing/callout preview CLI (build.py runs the same check)
 │   ├── compose.py        frame renderer + ffmpeg encode + SRT
 │   ├── check.py          acceptance checks (format, loudness, silence, transcript, SRT)
-│   └── vlib/             config, storyboard, timeline, voice, record, camera, render, stage, sound, srt
-│                         (stage.html = intro/outro motion-graphics template)
+│   ├── vlib/             config, storyboard, timeline, voice, record, camera, motion, render, stage, sound, srt
+│   │                     (stage.html = cinematic intro/outro template; kinetic.html = kinetic
+│   │                      intro/outro/chapter-card template; vendor/gsap + fonts/Inter-*.ttf)
+│   └── tools/            encode_ab.py (dev-only kinetic encode calibration tool)
 ├── references/
 │   ├── arcade-style.md   visual, motion, typography and audio spec
 │   ├── storyboard.md     storyboard schema, actions, timing and authoring rules
@@ -95,10 +97,13 @@ Key settings (all relative paths resolve against the project directory):
 | `end_card.<lang>.title`, `.subtitle` | Outro end-card copy for `en` and `zh`; wrap a keyword in `[...]` to get the brand highlight sweep, e.g. `"选型[不再纠结]。"` |
 | `legal` | Optional small disclaimer line on the final logo frame (string or `{en, zh}`) |
 | `subtitle.style` | `plate` (default, dark plate) or `minimal` (no plate, outlined white glyphs) |
-| `style` | Effect style: `classic` (default; logo fade-in, rising window, static end card, drifting backdrop) or `cinematic` (3 s logo sting, intro `hook` headline, highlighted end card, bookend logo, static backdrop, riser/hit accents). Setting it (here or with `--style`) adds the style to output names: `<slug>-<style>-<lang>.mp4` |
-| `audio.lufs` | Integrated loudness target for the final mix and `check.py` (default −16 classic, −14 cinematic) |
+| `style` | Effect style: `classic` (default; logo fade-in, rising window, static end card, drifting backdrop), `cinematic` (3 s logo sting, intro `hook` headline, highlighted end card, bookend logo, static backdrop, riser/hit accents) or `kinetic` (GSAP kinetic typography with a drawn-in logo, scramble-decoded hook keyword, beat-snapped 1.2 s chapter cards from `badge`, glide camera with shutter-sampled motion blur, elastic callouts, Inter font, pop/hit accents, 20 MB budget, `video.fps: "auto"`). Setting it (here or with `--style`) adds the style to output names: `<slug>-<style>-<lang>.mp4`; each non-classic style keeps its own cache (`.vproduce/cache/<style>/<lang>/`) |
+| `styles.<style>` | Optional per-style override block, merged **on top of** everything else (also over a forced style value): e.g. `{"styles": {"kinetic": {"qa": {"max_mb": 15}, "video": {"fps": 30, "motion_blur": false}}}}`. `build.py --fps` writes its value here for the run's style, so it wins over kinetic's forced `"auto"` |
+| `video.fps` | Output frame rate: `30`, `60` or `"auto"` (default 30). Kinetic forces `"auto"`: 60 fps when the video bitrate budget is ≥ 1528 kbps, else 30 fps (20 MB over 96.2 s → 1528 kbps → 60 fps; past ~97 s it falls back to 30 fps). Override per style in `styles.<style>.video.fps` or with `build.py --fps 30|60|auto` |
+| `video.motion_blur` | Kinetic only, default `true`: shutter-sampled motion blur while the camera travels; `false` uses the sharp crop |
+| `audio.lufs` | Integrated loudness target for the final mix and `check.py` (default −16 classic, −14 cinematic and kinetic) |
 | `voice.en`, `voice.zh`, `voice.rate`, `voice.pitch` | edge-tts voice and delivery settings |
-| `qa.max_mb` | Size budget (default 10 MB); the two-pass encode sizes its bitrate to fill ~95% of it, retrying lower if it still overshoots (no frame re-render) |
+| `qa.max_mb` | Size budget (default 10 MB; kinetic is forced to **20 MB** unless `styles.kinetic.qa.max_mb` overrides it); the two-pass encode sizes its bitrate to fill ~95% of it, retrying lower if it still overshoots (no frame re-render) |
 | `qa.min_similarity` | Transcript similarity threshold (default 0.85) |
 | `qa.forbidden_transcripts.<lang>` | Phrases that must NOT appear in Whisper output (e.g. `["wrong phrase"]`) |
 | `qa.zh_prompt` | Whisper initial prompt with domain terms for Chinese transcription |
@@ -115,7 +120,8 @@ The storyboard is the single source of truth for narration, subtitles, page acti
 Conventions enforced by the pipeline:
 
 - **First chapter is the intro**, **last chapter is the outro** (min 4 s / 6 s). Middle chapters are numbered automatically as `NN / total` next to `badge` in the browser chrome.
-- Cinematic style only: the intro opens with a 3 s music-only logo sting; its narration starts at 3.0 s. Give the intro an optional `hook: {en, zh}` headline (one short punchy line, keyword in `[...]`) shown over the intro narration. The outro holds the bookend logo for 2.6 s after its last line.
+- Cinematic and kinetic styles: the intro opens with a 3 s music-only logo sting; its narration starts at 3.0 s. Give the intro an optional `hook: {en, zh}` headline (one short punchy line, keyword in `[...]`) shown over the intro narration. The outro holds the bookend logo for 2.6 s after its last line.
+- Kinetic style: every content chapter opens with a 1.2 s chapter card built from its `badge` — keep content badges short, plain text (~12 CJK / ~28 Latin chars) — on a 100 BPM beat (chapter starts snap up to the 0.6 s grid), and the first narration line starts 1.5 s after the chapter start. The `hook` headline and `end_card.title` use the same `[keyword]` highlight markup; in kinetic the hook keyword's Latin letters/digits additionally scramble-decode for 0.5 s.
 - Each content chapter has 1–2 short narration lines and 1–4 seconds of real interaction; target ~70–100 s total with 8–11 content chapters.
 - Every line has `en` and `zh` objects with `text` (subtitle + SRT) and optional `tts` (spoken text when the two differ, e.g. `my-skill` → `my skill`).
 - Subtitle limits (validated): English ≤ 42 characters per row, Chinese ≤ 18 characters per row, at most 2 rows. Keep English/Chinese lines short; split punctuation cleanly.
@@ -148,6 +154,8 @@ python <skill>/scripts/build.py --project <project>              # Chinese only 
 python <skill>/scripts/build.py --project <project> --lang en    # English only, when requested
 python <skill>/scripts/build.py --project <project> --lang all   # both
 python <skill>/scripts/build.py --project <project> --style cinematic   # cinematic effect style -> out/<slug>-cinematic-zh.mp4
+python <skill>/scripts/build.py --project <project> --style kinetic --lang all   # kinetic, zh + en -> out/<slug>-kinetic-{zh,en}.mp4
+python <skill>/scripts/build.py --project <project> --style kinetic --fps 30     # pin the frame rate (kinetic defaults to "auto": 60 fps when the budget allows)
 python <skill>/scripts/build.py --project <project> --from timeline
 python <skill>/scripts/build.py --project <project> --force-record
 python <skill>/scripts/build.py --project <project> --skip-preview   # bypass the automatic framing check
@@ -165,15 +173,16 @@ First pass: run the default build (Chinese), inspect `<project>/out/contact-zh.j
 ```bash
 python <skill>/scripts/check.py <project>/out/<slug>-zh.mp4 --project <project>
 python <skill>/scripts/check.py <project>/out/<slug>-cinematic-zh.mp4 --project <project>   # style inferred from the name
+python <skill>/scripts/check.py <project>/out/<slug>-kinetic-zh.mp4 --project <project>   # kinetic: 60 fps / 20 MB / −14 LUFS / 3.0 s gaps
 python <skill>/scripts/check.py <project>/out/<slug>-en.mp4 --project <project>   # if English was built
 ```
 
 `check.py` reports PASS/FAIL for:
 
-- 1920×1080 at ~30 fps with an audio stream;
-- size ≤ `qa.max_mb` (default 10 MB);
-- integrated loudness within ±1 LU of `audio.lufs` (default −16 LUFS classic / −14 LUFS cinematic) and true peak ≤ −1.0 dBTP;
-- no narration silence > 0.9 s, and transition gaps ≤ 1.2 s;
+- 1920×1080 with an audio stream at the style's expected frame rate — 30 fps, or 60 fps for a kinetic `video.fps: "auto"` build whose bitrate budget reaches 1528 kbps (the same rule the encoder used; `check.py` has no `--fps` flag, so check builds made with the project's own fps setting, not a one-off `--fps` override);
+- size ≤ `qa.max_mb` (default 10 MB; 20 MB for kinetic);
+- integrated loudness within ±1 LU of `audio.lufs` (default −16 LUFS classic / −14 LUFS cinematic and kinetic) and true peak ≤ −1.0 dBTP;
+- no narration silence > 0.9 s, and transition gaps ≤ 1.2 s (kinetic 3.0 s, to cover the chapter cards);
 - faster-whisper transcript similarity ≥ `qa.min_similarity` (default 0.85) and no forbidden phrases;
 - SRT entry count and timing aligned with narration lines.
 
