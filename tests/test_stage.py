@@ -123,5 +123,47 @@ class StageRenderTest(unittest.TestCase):
         self.assertEqual(lock.getpixel((20, 20))[3], 0)        # background stays transparent
 
 
+class FlakyPage:
+    """Stand-in for a Playwright page whose screenshot times out on the given calls (1-based)."""
+    def __init__(self, fail_on=()):
+        self.fail_on = set(fail_on)
+        self.seeks, self.shots = [], 0
+
+    def goto(self, url):
+        pass
+
+    def evaluate(self, script, arg=None):
+        if script.startswith("t =>"):
+            self.seeks.append(arg)
+
+    def screenshot(self, path, omit_background=False):
+        from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+        self.shots += 1
+        if self.shots in self.fail_on:
+            raise PlaywrightTimeoutError("Timeout 30000ms exceeded.")
+        Path(path).write_bytes(b"png")
+
+
+class StageRetryTest(unittest.TestCase):
+    PARAMS = {"duration": 3 / FPS, "fps": FPS}
+
+    def test_screenshot_timeout_retries_same_frame_once(self):
+        out = Path(tempfile.mkdtemp()) / "intro"
+        page = FlakyPage(fail_on=(2,))                  # frame 1's first screenshot times out
+        self.assertEqual(render_scene(self.PARAMS, out, page), 3)
+        self.assertEqual(page.shots, 4)
+        self.assertEqual(page.seeks, [0.0, 1 / FPS, 1 / FPS, 2 / FPS])
+        self.assertEqual(sorted(p.name for p in out.glob("*.png")),
+                         ["00000.png", "00001.png", "00002.png"])
+
+    def test_second_timeout_raises(self):
+        from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+        out = Path(tempfile.mkdtemp()) / "intro"
+        page = FlakyPage(fail_on=(1, 2))                # the retry times out too
+        with self.assertRaises(PlaywrightTimeoutError):
+            render_scene(self.PARAMS, out, page)
+        self.assertEqual(page.shots, 2)
+
+
 if __name__ == "__main__":
     unittest.main()

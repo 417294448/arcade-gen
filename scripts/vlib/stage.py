@@ -150,6 +150,7 @@ def frame_count(params):
 
 def render_scene(params, out_dir, page=None):
     """Write <out_dir>/00000.png ... for one scene; returns the frame count."""
+    from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     for old in out_dir.glob("*.png"):
@@ -162,8 +163,14 @@ def render_scene(params, out_dir, page=None):
     page.goto(scene.resolve().as_uri())
     page.evaluate("() => window.ready")
     for n in range(count):
-        page.evaluate("t => window.seek(t)", n / fps)
-        page.screenshot(path=str(out_dir / f"{n:05d}.png"), omit_background=True)
+        t = n / fps
+        page.evaluate("t => window.seek(t)", t)
+        try:
+            page.screenshot(path=str(out_dir / f"{n:05d}.png"), omit_background=True)
+        except PlaywrightTimeoutError:
+            # One retry for a slow frame (seek is a pure function of t, so re-seek and shoot again).
+            page.evaluate("t => window.seek(t)", t)
+            page.screenshot(path=str(out_dir / f"{n:05d}.png"), omit_background=True)
     return count
 
 
