@@ -59,6 +59,15 @@ class CameraTest(unittest.TestCase):
         keys = camera_keys([{"t": 1, "do": "click", "box": [0, 0, 5, 5], "point": [2, 2], "scale": None}])
         self.assertEqual(len(keys), 1)
 
+    def test_log_zoom_midpoint_is_geometric(self):
+        from vlib.motion import cubic_bezier
+        linear = cubic_bezier(0, 0, 1, 1)
+        keys = camera_keys([{"t": 0.0, "do": "camera", "box": [700, 400, 200, 100], "scale": 2.0}])
+        _, _, s = camera_at(0.4, keys, move=0.8, ease=linear, log_zoom=True)
+        self.assertAlmostEqual(s, 2 ** 0.5, places=3)
+        _, _, s_lin = camera_at(0.4, keys, move=0.8, ease=linear)
+        self.assertAlmostEqual(s_lin, 1.5, places=3)
+
 
 class CursorTest(unittest.TestCase):
     ACTIONS = [{"t": 2.0, "do": "click", "point": [400, 300]},

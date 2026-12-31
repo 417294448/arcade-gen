@@ -39,7 +39,7 @@ def camera_keys(actions):
     return keys
 
 
-def camera_at(t, keys, move=CAMERA_MOVE):
+def camera_at(t, keys, move=CAMERA_MOVE, ease=ease_in_out, log_zoom=False):
     state = (keys[0]["cx"], keys[0]["cy"], keys[0]["scale"])
     for i in range(1, len(keys)):
         key = keys[i]
@@ -49,8 +49,13 @@ def camera_at(t, keys, move=CAMERA_MOVE):
         target = (key["cx"], key["cy"], key["scale"])
         nxt = keys[i + 1]["t"] if i + 1 < len(keys) else float("inf")
         at = min(t, nxt)  # a newer key interrupts this move where it stands
-        u = ease_in_out((at - key["t"]) / move)
-        state = tuple(a + (b - a) * u for a, b in zip(start, target))
+        u = ease((at - key["t"]) / move)
+        if log_zoom:  # zoom by ratio so scale speed reads as constant
+            cx = start[0] + (target[0] - start[0]) * u
+            cy = start[1] + (target[1] - start[1]) * u
+            state = (cx, cy, math.exp(math.log(start[2]) + (math.log(target[2]) - math.log(start[2])) * u))
+        else:
+            state = tuple(a + (b - a) * u for a, b in zip(start, target))
     return tuple(round(v, 4) for v in _clamp(*state))
 
 
