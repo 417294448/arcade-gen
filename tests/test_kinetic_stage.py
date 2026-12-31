@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageChops, ImageFilter
 
 from vlib.stage import render_scene, scene_key, scenes
 
@@ -50,6 +50,14 @@ TL = {
 }
 
 
+def _diff_mask(a, b):
+    """Pixels whose RGB differs noticeably between two RGBA frames (255 = differs)."""
+    d = ImageChops.difference(a.convert("RGB"), b.convert("RGB"))
+    r, g, bl = d.split()
+    l = ImageChops.lighter(ImageChops.lighter(r, g), bl)
+    return l.point(lambda v: 255 if v > 6 else 0)
+
+
 def _config(logo, theme="light"):
     return {"logo": logo, "theme": theme, "brand_color": "#1F7A8A", "repo": "example.com", "brand_name": "muse",
             "legal": {"zh": "文中提及的模型名称与商标归各自厂商所有。",
@@ -76,7 +84,8 @@ def intro_params(lang, logo="svg", hook=""):
         project, cfg = MUSE, _config("source/logo-dark.svg")
     elif logo == "png":
         project = _empty_project("png")
-        Image.new("RGBA", (480, 120), (255, 255, 255, 255)).save(project / "source" / "logo.png")
+        # Brand-coloured, not white: the glint is a white band clipped to the logo shape.
+        Image.new("RGBA", (480, 120), (31, 122, 138, 255)).save(project / "source" / "logo.png")
         cfg = _config("source/logo.png", theme="dark")
     elif logo == "text_only_svg":
         project = _empty_project("text")
@@ -85,7 +94,8 @@ def intro_params(lang, logo="svg", hook=""):
             '<text x="20" y="92" font-size="88" fill="#FFFFFF">muse</text></svg>', encoding="utf-8")
         cfg = _config("source/logo.svg", theme="dark")
     else:
-        project, cfg = _empty_project("none"), _config("", theme="dark")
+        # Light theme: the wordmark is dark text, so the white glint band is observable.
+        project, cfg = _empty_project("none"), _config("", theme="light")
     return scenes(_timeline(hook=hook), cfg, project, lang, style="kinetic", fps=FPS)["intro"]
 
 
@@ -126,13 +136,13 @@ class KineticStageTest(unittest.TestCase):
 
     @classmethod
     def load(cls, params):
-        """Make the page show `params`: render_scene writes a single frame (a card keeps its own
-        duration because its exit is timed off it); a cached scene only needs navigating back."""
+        """Make the page show `params`: render_scene writes a single frame (the scene keeps its own
+        duration — the card exit and the sheen deadlines are timed off it); a cached scene only
+        needs navigating back."""
         key = scene_key(params)
         if key not in cls._scenes:
             out = cls.tmp / key
-            short = (dict(params, fps=1 / params["duration"]) if params["mode"] == "card"
-                     else dict(params, duration=1 / params["fps"]))
+            short = dict(params, fps=1 / params["duration"])
             render_scene(short, out, cls.page)
             cls._scenes[key] = out
         elif cls._current != key:
@@ -324,6 +334,56 @@ class KineticStageTest(unittest.TestCase):
                 b = self.shot(p, t)
                 self.assertEqual(a.tobytes(), b.tobytes(), (p["fx"], t))
             self.assertEqual(self.render(p, 1.2).getchannel("A").getextrema()[1], 0, p["fx"])
+
+    def test_logo_glint_stays_inside_logo(self):
+        for variant in ("svg", "png", "none"):
+            p = intro_params("en", logo=variant)
+            self.assertTrue(p["fx"]["glint"], variant)
+            off = dict(p, fx=dict(p["fx"], glint=False))
+            t = p["marks"]["logo_lock"] + 0.35
+            on_img, off_img = self.render(p, t), self.render(off, t)
+            mask = _diff_mask(on_img, off_img)
+            self.assertGreater(mask.histogram()[255], 50, variant)
+            allowed = off_img.getchannel("A").point(lambda v: 255 if v > 0 else 0).filter(ImageFilter.MaxFilter(3))
+            outside = ImageChops.subtract(mask, allowed)
+            self.assertIsNone(outside.getbbox(), variant)
+
+    def test_bookend_logo_glint_stays_inside_logo(self):
+        p = outro_params("zh", title="选型[不再纠结]。")
+        self.assertTrue(p["fx"]["glint"])
+        off = dict(p, fx=dict(p["fx"], glint=False))
+        t = p["marks"]["logo_lock"] + 0.35
+        on_img, off_img = self.render(p, t), self.render(off, t)
+        mask = _diff_mask(on_img, off_img)
+        self.assertGreater(mask.histogram()[255], 50)
+        allowed = off_img.getchannel("A").point(lambda v: 255 if v > 0 else 0).filter(ImageFilter.MaxFilter(3))
+        self.assertIsNone(ImageChops.subtract(mask, allowed).getbbox())
+
+    def test_bar_glint_stays_on_bar(self):
+        base = outro_params("zh", title="选型[不再纠结]。")
+        marks = dict(base["marks"], logo_at=3.0)             # 卡片退场晚于扫光，扫光才有时间做完
+        on = dict(base, marks=marks, fx=dict(base["fx"], keyword=[{"effect": "glint", "numbers": []}], glint=False))
+        off = dict(on, fx=dict(on["fx"], keyword=[{"effect": "rise", "numbers": []}]))
+        t = 0.74 + 0.5 + 0.55                                 # 条画完 1.24，扫光中点 1.79
+        on_img, off_img = self.render(on, t), self.render(off, t)
+        mask = _diff_mask(on_img, off_img)
+        self.assertGreater(mask.histogram()[255], 50)
+        rect = self.dom(on, t, "() => { const r = document.querySelector('.hl .bar').getBoundingClientRect();"
+                               " return [r.left, r.top, r.right, r.bottom]; }")
+        box = mask.getbbox()
+        self.assertGreaterEqual(box[0], rect[0] - 2)
+        self.assertGreaterEqual(box[1], rect[1] - 2)
+        self.assertLessEqual(box[2], rect[2] + 2)
+        self.assertLessEqual(box[3], rect[3] + 2)
+
+    def test_bar_glint_skipped_when_too_late(self):
+        base = intro_params("zh", logo="svg", hook="选模型，[不再靠猜]。")
+        marks = dict(base["marks"], rise_at=base["marks"]["highlight_at"] + 0.5 + 0.4)   # 只剩 0.15 s
+        on = dict(base, marks=marks, fx=dict(base["fx"], keyword=[{"effect": "glint", "numbers": []}], glint=False))
+        off = dict(on, fx=dict(on["fx"], keyword=[{"effect": "rise", "numbers": []}]))
+        t = marks["rise_at"] - 0.05
+        a, b = self.render(on, t), self.render(off, t)
+        self.assertEqual(a.tobytes(), b.tobytes())
 
     def test_url_underline_tracks_typing(self):
         """While the end-card URL types (char i at 1.0 + i / TYPE_CPS), the underline must reach the

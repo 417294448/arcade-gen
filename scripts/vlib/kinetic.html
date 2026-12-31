@@ -26,6 +26,19 @@
   /* Scene effects: flip cells keep the target glyph's width, count cells the final value's width. */
   .flap { display: inline-block; text-align: center; transform-origin: 50% 50%; }
   .count { display: inline-block; text-align: right; font-variant-numeric: tabular-nums; }
+  /* Sheen: a soft white band tilted 20 degrees sweeping across the logo and the highlight bar. */
+  .sheen { position: absolute; inset: 0; overflow: hidden; -webkit-mask-size: 100% 100%; mask-size: 100% 100%;
+           -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; }
+  .sheen .band, .bar-sheen .band { position: absolute; left: 0; top: -50%; width: 35%; height: 200%;
+    background: linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.5) 50%, rgba(255,255,255,0) 100%);
+    transform-origin: 50% 50%; }
+  .sheen-text { position: absolute; left: 0; top: 0; white-space: pre; line-height: 1.2; color: transparent;
+    -webkit-text-fill-color: transparent; background-repeat: no-repeat; background-size: 35% 100%;
+    background-image: linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.5) 50%, rgba(255,255,255,0) 100%);
+    -webkit-background-clip: text; background-clip: text; }
+  .bar-sheen { position: absolute; left: -0.14em; right: -0.14em; top: 0.1em; bottom: 0.04em; z-index: -1;
+               display: none; overflow: hidden; border-radius: 0.1em; mix-blend-mode: screen; }
+  .bar-sheen .band { background: linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.45) 50%, rgba(255,255,255,0) 100%); }
   .headline, .word { font-weight: 700; letter-spacing: -0.01em; color: var(--fg); }
   .sub { font-weight: 500; color: var(--fg2); }
   .url { font-weight: 600; color: var(--fg); letter-spacing: 0.01em; }
@@ -79,7 +92,6 @@
   const C = S.colors;
   const M = S.marks || {};
   const ZH = S.lang === "zh";
-  const FPS = S.fps || 30;
   const TYPE_CPS = 28;        // outro URL typing speed, characters per second
 
   // Inter ships with the repository; STAGE.fonts holds the local file URIs for the two weights.
@@ -105,6 +117,8 @@
   CustomEase.create("kin.in", "0.7,0,0.84,0");
   CustomEase.create("kin.back", "0.34,1.36,0.64,1");
   const EASE_IN = gsap.parseEase("kin.in"), EASE_OUT = gsap.parseEase("kin.out");
+  const EASE_INOUT = gsap.parseEase("kin.inOut");
+  const sheens = [];                                   // one scene per page, filled once in build()
 
   // ---- builders ----------------------------------------------------------------------------
   const el = (tag, cls, parent) => { const e = document.createElement(tag); if (cls) e.className = cls; (parent || document.body).appendChild(e); return e; };
@@ -184,12 +198,16 @@
   // plan from S.fx.keyword: "flap" turns every non-space character into a flip cell (.flap), and
   // "count" wraps the planned integers in counter cells (.count) inside their tokens.
   function tokens(text, parent, fx) {
-    const out = { toks: [], bars: [], hlToks: [], flaps: [], counts: [], segs: [] };
+    const out = { toks: [], bars: [], hlToks: [], flaps: [], counts: [], glints: [], segs: [] };
     let hlIndex = 0;
     for (const seg of segments(text)) {
+      const plan = seg.hl ? (fx[hlIndex++] || { effect: "rise", numbers: [] }) : {};
       const host = seg.hl ? el("span", "hl", parent) : parent;
       if (seg.hl) out.bars.push(el("span", "bar", host));
-      const plan = seg.hl ? (fx[hlIndex++] || { effect: "rise", numbers: [] }) : {};
+      if (plan.effect === "glint") {
+        const sheen = el("span", "bar-sheen", host);
+        out.glints.push({ el: sheen, band: el("span", "band", sheen) });
+      }
       if (plan.effect === "flap") {
         const cells = [];
         const firstTok = out.toks.length;
@@ -278,6 +296,7 @@
     const tk = tokens(text, line, fx || []);
     fitWidth(line, maxW, min);
     for (const c of tk.counts) c.el.style.width = `${c.el.getBoundingClientRect().width}px`;
+    for (const g of tk.glints) { g.w = g.el.offsetWidth; g.slant = g.el.offsetHeight; }
     tk.line = line;
     settleFlaps(tk, text);
     return tk;
@@ -356,7 +375,7 @@
   function highlight(tl, h, at, dur) {
     h.bars.forEach((bar) => tl.fromTo(bar, { scaleX: 0 }, { scaleX: 1, duration: dur, ease: "kin.inOut" }, at));
     if (!h.hlToks.length) return;
-    const ease = gsap.parseEase("kin.inOut");
+    const ease = EASE_INOUT;
     h.hlToks.forEach((tk) => {
       const width = tk.host.offsetWidth || 1;
       const centre = (tk.m.offsetLeft + tk.m.offsetWidth / 2) / width;
@@ -467,13 +486,35 @@
     };
     const aspect = S.logo_aspect || 1;
     const fit = () => { const h = Math.min(heightCap, widthCap / aspect); return [h * aspect, h]; };
+    let wordmark = null;
     if (S.logo_svg) { size(...fit()); svgReveal(tl, push, start, lock); }
     else if (S.logo) { size(...fit()); bitmapReveal(tl, push, start, lock); }
     else if (S.brand_name) {
       // No logo: the brand name is the wordmark, its tokens rising out of masks.
-      const w = maskedLineIn(S.brand_name, "word", 96, Math.min(widthCap, 1200), 40, push, []);
-      size(w.line.offsetWidth, w.line.offsetHeight);
-      rise(tl, w.toks, start + 0.15, heroStagger(w.toks.length), 0.7);
+      wordmark = maskedLineIn(S.brand_name, "word", 96, Math.min(widthCap, 1200), 40, push, []);
+      size(wordmark.line.offsetWidth, wordmark.line.offsetHeight);
+      rise(tl, wordmark.toks, start + 0.15, heroStagger(wordmark.toks.length), 0.7);
+    }
+    // Sheen after lock; it must end before the logo leaves (intro: exitAt; bookend: scene end),
+    // compressing to the time available and skipping below 0.3 s.
+    if (opts.glint) {
+      const gStart = lock + 0.05;
+      const avail = (exitAt != null ? exitAt : S.duration) - gStart;
+      if (avail >= 0.3 && box.w) {
+        const dur = Math.min(0.6, avail);
+        if (wordmark) {
+          const t = el("div", "sheen-text word", push);
+          t.textContent = S.brand_name;
+          t.style.fontSize = wordmark.line.style.fontSize;
+          t.style.width = `${box.w}px`;
+          sheens.push({ el: t, text: true, start: gStart, dur, w: box.w, slant: 0 });
+        } else {
+          const sh = el("div", "sheen", push);
+          const band = el("div", "band", sh);
+          sh.style.webkitMaskImage = sh.style.maskImage = `url("${S.logo}")`;
+          sheens.push({ el: sh, band, start: gStart, dur, w: box.w, slant: box.h });
+        }
+      }
     }
     if (exitAt != null) {
       tl.fromTo(push, { scale: 1 }, { scale: 1.03, duration: Math.max(0.05, exitAt - lock), ease: "kin.soft" }, lock);
@@ -546,6 +587,14 @@
     return { row, num, digits, tt, title, rule, tk };
   }
 
+  // Highlight-bar sheen: starts 0.25 s after the bar finishes drawing and must end before the
+  // scene's text leaves; it compresses to the time available and is skipped below 0.3 s.
+  function scheduleGlints(list, start, deadline) {
+    const avail = deadline - start;
+    if (avail < 0.3) return;
+    for (const g of list) sheens.push({ el: g.el, band: g.band, start, dur: Math.min(0.6, avail), w: g.w, slant: g.slant });
+  }
+
   // ---- scenes ------------------------------------------------------------------------------
   function build() {
     const tl = gsap.timeline({ paused: true });
@@ -601,7 +650,8 @@
       const lock = M.logo_lock, hookAt = M.hook_at, riseAt = M.rise_at;
       const hookFx = (S.fx && S.fx.keyword) || [];
       const hook = S.hook ? maskedLine(S.hook, "headline", ZH ? 104 : 96, 1560, 40, 520, document.body, hookFx) : null;
-      buildLogo(tl, { cy: 540, heightCap: 170, widthCap: 880, start: 0, lock, exitAt: hook ? hookAt - 0.5 : riseAt });
+      buildLogo(tl, { cy: 540, heightCap: 170, widthCap: 880, start: 0, lock,
+                      exitAt: hook ? hookAt - 0.5 : riseAt, glint: !!(S.fx && S.fx.glint) });
       if (hook) {
         const st = heroStagger(hook.toks.length);
         rise(tl, hook.toks, hookAt, st, 0.7);
@@ -610,6 +660,7 @@
           { y: -40, opacity: 0, filter: "blur(10px)", duration: 0.6, ease: "kin.in" }, riseAt);
         scheduleFlaps(flaps, hook, hookAt, st, M.highlight_at);
         scheduleCounts(counts, hook.counts, hookAt, st, M.highlight_at);
+        scheduleGlints(hook.glints, M.highlight_at + 0.5 + 0.25, riseAt);
       }
     } else {
       // outro: end card (title, subtitle, typed URL), then the logo bookend with ripples and legal line.
@@ -627,6 +678,7 @@
         highlight(tl, title, barAt, 0.5);
         scheduleFlaps(flaps, title, 0.2, st, barAt);
         scheduleCounts(counts, title.counts, 0.2, st, barAt);
+        scheduleGlints(title.glints, barAt + 0.5 + 0.25, M.logo_at - 0.45);
       }
       if (sub) {
         tl.fromTo(sub.line, { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.6, ease: "kin.out" }, 0.7);
@@ -637,7 +689,8 @@
       }
       tl.fromTo(card, { opacity: 1, y: 0 }, { opacity: 0, y: -24, duration: 0.45, ease: "kin.in" }, M.logo_at - 0.45);
       const logoY = hasUrl ? 500 : 540;
-      const lg = buildLogo(tl, { cy: logoY, heightCap: 128, widthCap: 640, start: M.logo_at, lock: M.logo_lock, exitAt: null });
+      const lg = buildLogo(tl, { cy: logoY, heightCap: 128, widthCap: 640, start: M.logo_at, lock: M.logo_lock,
+                                 exitAt: null, glint: !!(S.fx && S.fx.glint) });
       for (let i = 0; i < 2; i++) {
         const ring = el("div", "ring");
         ring.style.top = `${logoY}px`;
@@ -677,6 +730,16 @@
         const p = t < c.start ? 0 : c.dur > 0 ? Math.min(1, (t - c.start) / c.dur) : 1;
         const txt = p >= 1 ? c.final : c.fmt(Math.round(c.value * EASE_OUT(p)));
         if (c.el.textContent !== txt) c.el.textContent = txt;
+      }
+      for (const s of sheens) {
+        const p = (t - s.start) / s.dur;
+        if (p < 0 || p > 1) { if (s.el.style.display !== "none") s.el.style.display = "none"; continue; }
+        if (s.el.style.display !== "block") s.el.style.display = "block";
+        const u = EASE_INOUT(Math.min(1, Math.max(0, p)));
+        const bandW = s.w * 0.35;
+        const x = -bandW - s.slant + u * (s.w + bandW + 2 * s.slant);
+        if (s.text) s.el.style.backgroundPosition = `${x.toFixed(1)}px 0`;
+        else s.band.style.transform = `translateX(${x.toFixed(1)}px) rotate(20deg)`;
       }
       if (typed.length) {
         const x = (t - typedAt) * TYPE_CPS;            // fractional characters typed so far
