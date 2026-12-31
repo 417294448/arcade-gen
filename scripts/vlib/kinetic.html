@@ -59,6 +59,15 @@
   .card-title { position: relative; margin-left: 28px; font-weight: 600; font-size: 56px; color: var(--fg);
                 line-height: 0; white-space: nowrap; }
   .card-title .rule { height: 4px; bottom: 0.01em; }
+  /* Number roll: a digit mask tall as one line around a column of two digits (previous, current). */
+  .roll-mask { height: 1.2em; }
+  .roll { display: block; }
+  .roll .t { display: block; line-height: 1.2; }
+  /* Flip cards: two full-page faces turning around the card row (y = 118); the theme plate is the
+     negated theme (fg plate, bg text) while the number keeps the brand colour. */
+  .face { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 960px 118px; }
+  .face.front.theme .card-row { background: var(--fg); color: var(--bg); padding: 16px 36px; border-radius: 16px; }
+  .face.front.theme .card-title, .face.front.theme .total { color: var(--bg); }
 </style>
 <script>/*__GSAP__*/</script>
 <script>/*__STAGE__*/</script>
@@ -499,6 +508,44 @@
     }
   }
 
+  // One chapter card row (number / total + title), centred at y = 118. `opts`:
+  //   number, total — the chapter; title — text (highlight markup kept unless stripped by caller);
+  //   roll — changed digits become .roll columns (previous, current); rule — add the title rule;
+  //   titleCls — extra class for the title (the alternate language on a flip-lang front).
+  function buildCardRow(parent, opts) {
+    const row = el("div", "card-row", parent);
+    const num = el("span", "num", row);
+    const shown = String(opts.number).padStart(2, "0");
+    const prev = String(opts.number - 1).padStart(2, "0");
+    const digits = [];
+    Array.from(shown).forEach((d, i) => {
+      const rolling = opts.roll && prev[i] !== d;
+      const m = el("span", rolling ? "m roll-mask" : "m", num);
+      if (rolling) {
+        const roll = el("span", "roll", m);
+        for (const ch of [prev[i], d]) { const t = el("span", "t", roll); t.textContent = ch; }
+        digits.push({ roll, pos: i });
+      } else {
+        const t = el("span", "t", m);
+        t.textContent = d;
+        digits.push({ t, pos: i });
+      }
+    });
+    const total = el("span", "total", row);
+    const tt = el("span", "t", el("span", "m", total));
+    tt.textContent = ` / ${String(opts.total).padStart(2, "0")}`;
+    const title = el("div", `card-title${opts.titleCls ? " " + opts.titleCls : ""}`, row);
+    title.style.fontSize = "56px";
+    const tk = tokens(opts.title || "", title, []);
+    const rule = opts.rule ? el("div", "rule", title) : null;
+    // The whole row must fit 1560 px: shrink the title first, then the number.
+    let size = 56;
+    while (row.offsetWidth > 1560 && size > 40) { size -= 2; title.style.fontSize = `${size}px`; }
+    let nsize = 64;
+    while (row.offsetWidth > 1560 && nsize > 40) { nsize -= 2; num.style.fontSize = `${nsize}px`; }
+    return { row, num, digits, tt, title, rule, tk };
+  }
+
   // ---- scenes ------------------------------------------------------------------------------
   function build() {
     const tl = gsap.timeline({ paused: true });
@@ -507,33 +554,49 @@
 
     if (S.mode === "card") {
       const D = S.duration;
+      const CARD_FX = S.fx || {};
+      const entrance = CARD_FX.entrance || "plain";
       const card = el("div", "card");
-      const row = el("div", "card-row", card);
-      const num = el("span", "num", row);
-      const digits = [];
-      for (const d of String(S.number).padStart(2, "0")) {
-        const m = el("span", "m", num), t = el("span", "t", m);
-        t.textContent = d; digits.push(t);
+      const exit = () => tl.fromTo(card, { opacity: 1, y: 0 },
+        { opacity: 0, y: -24, duration: 0.35, ease: "kin.in" }, D - 0.35);
+      if (entrance === "flip-theme" || entrance === "flip-lang") {
+        // Two full-page faces around (960, 118): the front fades in, folds away at 0.22 and the back
+        // unfolds at 0.32; the rule and highlight draw on the settled back from 0.44. Both faces are
+        // laid out and static inside — there is no rise or roll on a flip card.
+        const theme = entrance === "flip-theme";
+        const front = el("div", `face front ${theme ? "theme" : "lang"}`, card);
+        const back = el("div", "face back", card);
+        const frontTitle = theme ? (S.title || "").replace(/[[\]]/g, "") : (CARD_FX.alt_title || "");
+        buildCardRow(front, { number: S.number, total: S.total, title: frontTitle, rule: false,
+                              titleCls: theme ? "" : (ZH ? "en" : "zh") });
+        const b = buildCardRow(back, { number: S.number, total: S.total, title: S.title || "", rule: true });
+        tl.fromTo(front, { opacity: 0 }, { opacity: 1, duration: 0.08, ease: "kin.out" }, 0);
+        tl.fromTo(front, { scaleY: 1, filter: "brightness(1)" },
+          { scaleY: 0, filter: "brightness(0.75)", duration: 0.10, ease: "kin.in" }, 0.22);
+        tl.fromTo(back, { scaleY: 0, filter: "brightness(0.75)" },
+          { scaleY: 1, filter: "brightness(1)", duration: 0.12, ease: "kin.out" }, 0.32);
+        tl.fromTo(b.rule, { scaleX: 0 }, { scaleX: 1, duration: 0.35, ease: "kin.inOut" }, 0.44);
+        if (b.tk.bars.length) highlight(tl, b.tk, 0.44, 0.35);
+        exit();
+      } else {
+        const roll = CARD_FX.number === "roll";
+        const r = buildCardRow(card, { number: S.number, total: S.total, title: S.title || "", rule: true, roll });
+        if (roll) {
+          // Only the digits that changed scroll, from the previous chapter's value; unchanged digits
+          // simply stand in place.
+          let k = 0;
+          r.digits.forEach((d) => {
+            if (d.roll) tl.fromTo(d.roll, { yPercent: 0 }, { yPercent: -50, duration: 0.45, ease: "kin.out" }, 0.12 + k++ * 0.06);
+          });
+        } else {
+          r.digits.forEach((d, i) => tl.fromTo(d.t, { yPercent: 100 }, { yPercent: 0, duration: 0.45, ease: "kin.out" }, i * 0.06));
+        }
+        tl.fromTo(r.tt, { yPercent: 110 }, { yPercent: 0, duration: 0.45, ease: "kin.out" }, 0.08);
+        rise(tl, r.tk.toks, 0.08, ZH ? 0.03 : 0.05, 0.55);
+        tl.fromTo(r.rule, { scaleX: 0 }, { scaleX: 1, duration: 0.5, ease: "kin.inOut" }, 0.25);
+        if (r.tk.bars.length) highlight(tl, r.tk, 0.25, 0.5);
+        exit();
       }
-      const total = el("span", "total", row);
-      const tt = el("span", "t", el("span", "m", total));
-      tt.textContent = ` / ${String(S.total).padStart(2, "0")}`;
-      const title = el("div", "card-title", row);
-      title.style.fontSize = "56px";
-      const tk = tokens(S.title || "", title, []);
-      const rule = el("div", "rule", title);
-      // The whole row must fit 1560 px: shrink the title first, then the number.
-      let size = 56;
-      while (row.offsetWidth > 1560 && size > 40) { size -= 2; title.style.fontSize = `${size}px`; }
-      let nsize = 64;
-      while (row.offsetWidth > 1560 && nsize > 40) { nsize -= 2; num.style.fontSize = `${nsize}px`; }
-
-      digits.forEach((t, i) => tl.fromTo(t, { yPercent: 100 }, { yPercent: 0, duration: 0.45, ease: "kin.out" }, i * 0.06));
-      tl.fromTo(tt, { yPercent: 110 }, { yPercent: 0, duration: 0.45, ease: "kin.out" }, 0.08);
-      rise(tl, tk.toks, 0.08, ZH ? 0.03 : 0.05, 0.55);
-      tl.fromTo(rule, { scaleX: 0 }, { scaleX: 1, duration: 0.5, ease: "kin.inOut" }, 0.25);
-      if (tk.bars.length) highlight(tl, tk, 0.25, 0.5);
-      tl.fromTo(card, { opacity: 1, y: 0 }, { opacity: 0, y: -24, duration: 0.35, ease: "kin.in" }, D - 0.35);
     } else if (S.mode === "intro") {
       const lock = M.logo_lock, hookAt = M.hook_at, riseAt = M.rise_at;
       const hookFx = (S.fx && S.fx.keyword) || [];

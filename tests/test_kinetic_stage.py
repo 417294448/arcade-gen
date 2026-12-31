@@ -18,6 +18,26 @@ FLAPS = """() => Array.from(document.querySelectorAll('.flap')).map((e) => {
 })"""
 COUNTS = """() => Array.from(document.querySelectorAll('.count')).map((e) => ({
   text: e.textContent, width: e.offsetWidth}))"""
+ROLLS = """() => Array.from(document.querySelectorAll('.roll')).map((r) => {
+  const box = r.parentElement.getBoundingClientRect();
+  const mid = (box.top + box.bottom) / 2;
+  const cells = Array.from(r.children).map((c) => {
+    const b = c.getBoundingClientRect();
+    return {dig: c.textContent, y: Math.abs((b.top + b.bottom) / 2 - mid)};
+  });
+  cells.sort((a, b) => a.y - b.y);
+  return cells[0].dig;
+})"""
+FACES = """() => {
+  const pick = (sel) => {
+    const e = document.querySelector(sel);
+    if (!e) return null;
+    const cs = getComputedStyle(e); const m = new DOMMatrixReadOnly(cs.transform);
+    const title = e.querySelector('.card-title');
+    return {d: m.d, opacity: parseFloat(cs.opacity), title: title ? title.textContent : ''};
+  };
+  return {front: pick('.face.front'), back: pick('.face.back')};
+}"""
 
 TL = {
     "total": 20.0,
@@ -70,8 +90,13 @@ def intro_params(lang, logo="svg", hook=""):
 
 
 def card_params(lang, number, total, title):
-    cards = [{"id": "a", "start": 6.0, "end": 7.2, "number": number, "total": total, "title": title}]
-    return scenes(_timeline(cards=cards), _config("source/logo-dark.svg"), MUSE, lang, style="kinetic", fps=FPS)["card-a"]
+    return card_scene_params(lang, "a", number, total, title)
+
+
+def card_scene_params(lang, card_id, number, total, title):
+    cards = [{"id": card_id, "start": 6.0, "end": 7.2, "number": number, "total": total, "title": title}]
+    return scenes(_timeline(cards=cards), _config("source/logo-dark.svg"), MUSE, lang,
+                  style="kinetic", fps=FPS)[f"card-{card_id}"]
 
 
 def outro_params(lang, title, url="example.com"):
@@ -238,6 +263,67 @@ class KineticStageTest(unittest.TestCase):
             self.assertGreater(self.render(p, 1.5).crop((360, 420, 1560, 520)).getchannel("A").getextrema()[1], 200, lang)
             self.assertGreater(self.render(p, p["marks"]["logo_lock"] + 0.3).crop((660, 420, 1260, 580))
                                .getchannel("A").getextrema()[1], 200, lang)
+
+    def test_card_number_rolls(self):
+        p = card_params("zh", number=2, total=9, title="快速选型")
+        self.assertEqual(p["fx"]["number"], "roll")
+        self.assertEqual(self.dom(p, 0.0, ROLLS), ["1"])        # 十位 0 没变，不滚
+        self.assertEqual(self.dom(p, 0.8, ROLLS), ["2"])
+        q = card_params("zh", number=10, total=12, title="能力矩阵")
+        self.assertEqual(self.dom(q, 0.0, ROLLS), ["0", "9"])
+        self.assertEqual(self.dom(q, 0.9, ROLLS), ["1", "0"])
+        r = card_params("zh", number=1, total=9, title="一页总览")
+        self.assertEqual(r["fx"]["number"], "rise")
+        self.assertEqual(self.dom(r, 0.6, ROLLS), [])
+
+    def test_card_flip_theme(self):
+        p = card_scene_params("zh", "dark", 6, 9, "深色模式")
+        self.assertEqual(p["fx"]["entrance"], "flip-theme")
+        early = self.dom(p, 0.15, FACES)
+        self.assertAlmostEqual(early["front"]["d"], 1.0, places=2)
+        self.assertGreater(early["front"]["opacity"], 0.99)
+        self.assertAlmostEqual(early["back"]["d"], 0.0, places=2)
+        self.assertEqual(early["front"]["title"], "深色模式")
+        box = self.dom(p, 0.15, "() => { const r = document.querySelector('.face.front .card-row')"
+                                ".getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }")
+        px = self.render(p, 0.15).getpixel((int(box[0]) + 20, int((box[1] + box[3]) / 2)))
+        self.assertGreater(px[3], 230)                           # 底板：不透明的深色像素
+        self.assertLess(sum(px[:3]), 120)
+        late = self.dom(p, 0.6, FACES)
+        self.assertAlmostEqual(late["front"]["d"], 0.0, places=2)
+        self.assertAlmostEqual(late["back"]["d"], 1.0, places=2)
+        self.assertEqual(late["back"]["title"], early["front"]["title"])
+
+    def test_card_flip_lang(self):
+        js = """() => {
+          const t = (sel) => document.querySelector(sel + ' .card-title');
+          return {front: t('.face.front').textContent, cls: t('.face.front').className,
+                  back: t('.face.back').textContent};
+        }"""
+        p = card_scene_params("zh", "language", 8, 9, "中英双语")
+        self.assertEqual(p["fx"]["entrance"], "flip-lang")
+        self.assertEqual(p["fx"]["alt_title"], "Bilingual")
+        zh = self.dom(p, 0.15, js)
+        self.assertEqual(zh["front"], "Bilingual")
+        self.assertIn("en", zh["cls"].split())
+        self.assertEqual(zh["back"], "中英双语")
+        q = card_scene_params("en", "language", 8, 9, "Bilingual")
+        en = self.dom(q, 0.15, js)
+        self.assertEqual(en["front"], "中英双语")
+        self.assertIn("zh", en["cls"].split())
+        self.assertEqual(en["back"], "Bilingual")
+
+    def test_card_fx_seek_is_deterministic(self):
+        cases = [card_params("zh", 2, 9, "快速选型"),
+                 card_scene_params("zh", "dark", 6, 9, "深色模式"),
+                 card_scene_params("zh", "language", 8, 9, "中英双语")]
+        for p in cases:
+            for t in (0.3, 0.38):
+                a = self.shot(p, t)
+                self.shot(p, t + 0.5)
+                b = self.shot(p, t)
+                self.assertEqual(a.tobytes(), b.tobytes(), (p["fx"], t))
+            self.assertEqual(self.render(p, 1.2).getchannel("A").getextrema()[1], 0, p["fx"])
 
     def test_url_underline_tracks_typing(self):
         """While the end-card URL types (char i at 1.0 + i / TYPE_CPS), the underline must reach the
