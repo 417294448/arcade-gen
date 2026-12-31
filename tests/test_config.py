@@ -4,8 +4,8 @@ import unittest
 from pathlib import Path
 
 from build import page_signature, record_is_current, record_needed, timeline_hash, validate_project
-from vlib.config import (DEFAULTS, cache_dir, hex_rgb, is_url, load_config, output_stem, page_target, resolve,
-                         style_of, target_lufs)
+from vlib.config import (DEFAULTS, apply_style, cache_dir, hex_rgb, is_url, load_config, output_stem, page_target,
+                         resolve, style_of, target_lufs)
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -153,6 +153,31 @@ class StyleTest(unittest.TestCase):
         self.assertEqual(cache_dir(root, "zh"), root / ".vproduce" / "cache" / "zh")
         self.assertEqual(cache_dir(root, "zh", "classic"), root / ".vproduce" / "cache" / "zh")
         self.assertEqual(cache_dir(root, "zh", "cinematic"), root / ".vproduce" / "cache" / "cinematic" / "zh")
+
+    def test_kinetic_style_registered(self):
+        self.assertEqual(style_of({"style": "kinetic"}), "kinetic")
+        self.assertEqual(target_lufs({"style": "kinetic"}), -14.0)
+        self.assertEqual(output_stem({"slug": "x", "style": "kinetic"}, "zh"), "x-kinetic-zh")
+        self.assertEqual(cache_dir("/tmp/p", "zh", "kinetic"), Path("/tmp/p/.vproduce/cache/kinetic/zh"))
+
+    def test_apply_style_forces_kinetic_budget_but_styles_block_wins(self):
+        base = {"style": "kinetic", "qa": {"max_mb": 10, "min_similarity": 0.85}}
+        self.assertEqual(apply_style(base)["qa"], {"max_mb": 20, "min_similarity": 0.85})
+        self.assertEqual(apply_style(base)["video"]["fps"], "auto")
+        own = dict(base, styles={"kinetic": {"qa": {"max_mb": 15}}})
+        self.assertEqual(apply_style(own)["qa"]["max_mb"], 15)
+        self.assertEqual(apply_style(apply_style(own)), apply_style(own))   # 幂等
+        self.assertEqual(apply_style({"qa": {"max_mb": 10}})["qa"]["max_mb"], 10)  # classic 不受影响
+        self.assertEqual(base["qa"]["max_mb"], 10)                          # 不修改入参
+
+    def test_validate_rejects_non_object_styles(self):
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "source").mkdir()
+        (tmp / "source" / "output.html").write_text("<html></html>", encoding="utf-8")
+        (tmp / "storyboard.json").write_text((ROOT / "templates" / "storyboard.json").read_text(encoding="utf-8"), encoding="utf-8")
+        (tmp / "project.json").write_text(json.dumps({"styles": ["kinetic"]}), encoding="utf-8")
+        errors, _, _ = validate_project(tmp)
+        self.assertIn("styles must be an object keyed by style name", errors)
 
 
 if __name__ == "__main__":

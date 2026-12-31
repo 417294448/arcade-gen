@@ -134,6 +134,8 @@ def validate_project(project, page_override=None):
             errors.append(f"source page not found: {local} (set \"page\" in project.json or pass --url)")
     if "style" in config and str(config["style"]).lower() not in STYLES:
         errors.append(f"style must be one of {', '.join(STYLES)}")
+    if "styles" in config and not isinstance(config["styles"], dict):
+        errors.append("styles must be an object keyed by style name")
     if str(config.get("theme") or "dark").lower() not in ("dark", "light"):
         errors.append("theme must be dark or light")
     if str((config.get("subtitle") or {}).get("style") or "plate") not in ("plate", "minimal"):

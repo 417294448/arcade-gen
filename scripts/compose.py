@@ -11,6 +11,7 @@ import subprocess
 import time
 from pathlib import Path
 
+from vlib.budget import AUDIO_KBPS, MAX_VIDEO_KBPS, MIN_VIDEO_KBPS, SIZE_HEADROOM, video_kbps
 from vlib.config import STYLES, load_config, resolve, style_of
 from vlib.render import OUT_H, OUT_W, Renderer, render_logo
 from vlib.srt import write_srt
@@ -18,9 +19,6 @@ from vlib.stage import ensure_stage, pick_logo
 
 FPS = 30
 MASTER_CRF = 12
-AUDIO_KBPS = 128
-SIZE_HEADROOM = 0.95        # container overhead + rate-control overshoot
-MIN_VIDEO_KBPS, MAX_VIDEO_KBPS = 300, 8000
 FIT_RETRIES = 3
 FRAME_BYTES = OUT_W * OUT_H * 3
 CHUNK = 6
@@ -123,12 +121,6 @@ def encode(lang, cache, master, project, config):
     if proc.wait() != 0:
         raise RuntimeError(f"ffmpeg failed with exit code {proc.returncode}")
     return tl
-
-
-def video_kbps(max_bytes, duration, audio_kbps=AUDIO_KBPS, headroom=SIZE_HEADROOM):
-    """Video bitrate that, with the audio track, fills `headroom` of the size budget."""
-    budget = max_bytes * 8 / 1000 * headroom / max(duration, 0.1)
-    return int(max(MIN_VIDEO_KBPS, min(MAX_VIDEO_KBPS, budget - audio_kbps)))
 
 
 def two_pass(master, mix, out_mp4, kbps, passlog):

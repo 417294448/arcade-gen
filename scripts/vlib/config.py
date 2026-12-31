@@ -121,23 +121,35 @@ def mix_rgb(a, b, k):
 
 # Video effect styles. "style" is deliberately absent from DEFAULTS so `"style" in config` tells
 # whether the project (or a --style override) chose one explicitly.
-STYLES = ("classic", "cinematic")
+STYLES = ("classic", "cinematic", "kinetic")
 DEFAULT_STYLE = "classic"
-STYLE_LUFS = {"classic": -16.0, "cinematic": -14.0}
+STYLE_LUFS = {"classic": -16.0, "cinematic": -14.0, "kinetic": -14.0}
+# Styles rendered with the HTML intro/outro stage.
+BOOKEND_STYLES = ("cinematic", "kinetic")
+# Per-style values that are forced on top of project.json; styles.<style> in project.json wins.
+STYLE_FORCED = {"kinetic": {"qa": {"max_mb": 20}, "video": {"fps": "auto"}}}
 
 
 def style_of(config):
-    """The project's effect style: classic (default) or cinematic."""
+    """The project's effect style: classic (default), cinematic or kinetic."""
     style = str(config.get("style") or DEFAULT_STYLE).lower()
     return style if style in STYLES else DEFAULT_STYLE
 
 
 def target_lufs(config):
-    """Integrated loudness target: audio.lufs, else the style default (classic -16, cinematic -14)."""
+    """Integrated loudness target: audio.lufs, else the style default (classic -16, others -14)."""
     try:
         return float((config.get("audio") or {})["lufs"])
     except (KeyError, TypeError, ValueError):
         return STYLE_LUFS[style_of(config)]
+
+
+def apply_style(config):
+    """Return a new config with the style's forced values merged in, then its styles.<style> block.
+
+    Idempotent and never mutates the input."""
+    style = style_of(config)
+    return _merge(_merge(config, STYLE_FORCED.get(style, {})), (config.get("styles") or {}).get(style, {}))
 
 
 def output_stem(config, lang):
