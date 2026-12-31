@@ -136,6 +136,16 @@ class KineticStageTest(unittest.TestCase):
         b = self.shot(p, t)
         self.assertEqual(a.tobytes(), b.tobytes())
 
+    def test_scramble_keeps_headline_steady(self):
+        """The centred hook line must not reflow sideways while the keyword scrambles."""
+        p = intro_params("en", logo="svg", hook="Pick the [right model].")
+        hook_at = p["marks"]["hook_at"]
+        lefts = []
+        for d in (0.15, 0.25, 0.3, 0.35, 0.45, 0.65):         # scramble ticks, then settled
+            alpha = self.render(p, hook_at + d).crop((0, 400, 1920, 640)).getchannel("A")
+            lefts.append(alpha.point(lambda v: 255 if v > 128 else 0).getbbox()[0])
+        self.assertLessEqual(max(lefts) - min(lefts), 1, lefts)
+
     def test_card_renders_and_exits(self):
         for lang, title in (("zh", "搜索"), ("en", "Search")):
             p = card_params(lang, number=2, total=9, title=title)
@@ -155,6 +165,20 @@ class KineticStageTest(unittest.TestCase):
             self.assertGreater(self.render(p, 1.5).crop((360, 420, 1560, 520)).getchannel("A").getextrema()[1], 200, lang)
             self.assertGreater(self.render(p, p["marks"]["logo_lock"] + 0.3).crop((660, 420, 1260, 580))
                                .getchannel("A").getextrema()[1], 200, lang)
+
+    def test_url_underline_tracks_typing(self):
+        """While the end-card URL types (char i at 1.0 + i / TYPE_CPS), the underline must reach the
+        glyphs already shown instead of trailing one character behind."""
+        p = outro_params("en", title="Choose [with confidence].", url="muse.cloudproduct.top")
+        cps = 28.0                                            # TYPE_CPS in kinetic.html
+        for i in (2, 5, 9, 13, 16, 20):
+            alpha = self.render(p, 1.0 + i / cps).convert("RGBA").getchannel("A")
+            ink = alpha.crop((500, 628, 1500, 663)).point(lambda v: 255 if v > 128 else 0).getbbox()
+            rule = alpha.crop((500, 664, 1500, 674)).point(lambda v: 255 if v > 128 else 0).getbbox()
+            self.assertIsNotNone(ink, f"char {i}: no URL glyphs")
+            self.assertIsNotNone(rule, f"char {i}: no underline")
+            gap = rule[2] - ink[2]                            # underline end - last glyph ink end
+            self.assertTrue(-2 <= gap <= 28, f"char {i}: underline trails by {gap}px (ink {ink}, rule {rule})")
 
 
 if __name__ == "__main__":

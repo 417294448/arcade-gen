@@ -159,6 +159,13 @@
     line.style.fontSize = `${size}px`;
     const tk = tokens(text, line, scramble);
     fitWidth(line, maxW, min);
+    // Scramble glyphs swap inside cells as wide as the real glyph: proportional substitute glyphs
+    // would change the keyword's width every tick and jitter the centred line sideways.
+    for (const c of tk.chars) {
+      c.el.style.display = "inline-block";
+      c.el.style.width = `${c.el.getBoundingClientRect().width}px`;
+      c.el.style.textAlign = "center";
+    }
     return Object.assign({ line }, tk);
   }
 
@@ -183,7 +190,7 @@
   }
 
   // URL line typed character by character in derived(t): every character is its own span, plus a
-  // brand underline that scales with the typing.
+  // brand underline whose end follows the glyphs typed so far (see derived).
   function typedLine(text, cls, size, maxW, min, cy, parent) {
     const wrap = el("div", "wrap", parent);
     wrap.style.top = `${cy}px`;
@@ -198,7 +205,8 @@
     }
     const rule = el("div", "rule", line);
     fitWidth(line, maxW, min);
-    return { wrap, line, rule, chars };
+    const ends = chars.map((c) => c.offsetLeft + c.offsetWidth);
+    return { wrap, line, rule, chars, ends, width: line.offsetWidth || 1 };
   }
 
   // ---- shared motion -----------------------------------------------------------------------
@@ -343,7 +351,7 @@
   function build() {
     const tl = gsap.timeline({ paused: true });
     let scramble = [], scrambleAt = 0;
-    let typed = [], typedAt = 0;
+    let typed = [], typedAt = 0, typedRule = null, typedEnds = [], typedWidth = 1;
 
     if (S.mode === "card") {
       const D = S.duration;
@@ -399,8 +407,7 @@
       }
       if (sub) tl.fromTo(sub.line, { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.6, ease: "kin.out" }, 0.7);
       if (url) {
-        tl.fromTo(url.rule, { scaleX: 0 }, { scaleX: 1, duration: Math.max(0.01, url.chars.length / TYPE_CPS), ease: "none" }, 1.0);
-        typed = url.chars; typedAt = 1.0;
+        typed = url.chars; typedRule = url.rule; typedEnds = url.ends; typedWidth = url.width; typedAt = 1.0;
       }
       tl.fromTo(card, { opacity: 1, y: 0 }, { opacity: 0, y: -24, duration: 0.45, ease: "kin.in" }, M.logo_at - 0.45);
       const logoY = hasUrl ? 500 : 540;
@@ -437,11 +444,21 @@
         }
       }
       if (typed.length) {
-        const n = t < typedAt ? 0 : Math.min(typed.length, Math.floor((t - typedAt) * TYPE_CPS + 1e-6) + 1);
+        const x = (t - typedAt) * TYPE_CPS;            // fractional characters typed so far
+        const n = t < typedAt ? 0 : Math.min(typed.length, Math.floor(x + 1e-6) + 1);
         for (let i = 0; i < typed.length; i++) {
           const o = i < n ? "1" : "0";
           if (typed[i].style.opacity !== o) typed[i].style.opacity = o;
         }
+        // The underline covers the glyphs already shown and grows toward the next one, glyph by
+        // glyph (a linear sweep over the line width would trail wide glyphs like "m").
+        let w = 0;
+        if (n > 0) {
+          const k = n - 1;
+          const next = k + 1 < typedEnds.length ? typedEnds[k + 1] : typedEnds[k];
+          w = typedEnds[k] + (next - typedEnds[k]) * Math.min(1, Math.max(0, x - k));
+        }
+        typedRule.style.transform = `scaleX(${w / typedWidth})`;
       }
     };
     window.seek = (t) => { tl.totalTime(t, true); derived(t); };
