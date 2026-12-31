@@ -8,6 +8,9 @@ MAX_ROWS = 2
 ACTIONS = {"move", "click", "type", "key", "upload", "camera", "wait", "restore", "scroll"}
 NEEDS_SELECTOR = {"move", "click", "upload", "camera", "restore", "scroll"}
 ZH_BREAK_AFTER = "，、。；：？！）》」"
+# Optional per-chapter "fx" overrides of the kinetic effect plan (vlib/fx.py).
+KEYWORD_FX = ("auto", "flap", "count", "glint", "rise")     # intro chapter: hook keywords
+CARD_FX = ("auto", "flip-theme", "flip-lang", "plain")      # content chapters: card entrance
 
 
 def load_storyboard(path):
@@ -90,8 +93,20 @@ def validate(sb):
                     marked_segments(str(hook.get(lang, "")))
                 except ValueError as exc:
                     errors.append(f"{chapters[0].get('id', '?')}: hook {lang}: {exc}")
-    for chapter in chapters:
+    for index, chapter in enumerate(chapters):
         cid = chapter.get("id", "?")
+        fx = chapter.get("fx")
+        if fx is not None:
+            allowed = ({"keyword": KEYWORD_FX} if index == 0 else
+                       {} if index == len(chapters) - 1 else {"card": CARD_FX})
+            if not isinstance(fx, dict):
+                errors.append(f"{cid}: 'fx' must be an object")
+            else:
+                for key, value in fx.items():
+                    if key not in allowed:
+                        errors.append(f"{cid}: fx.{key} is not allowed in this chapter")
+                    elif value not in allowed[key]:
+                        errors.append(f"{cid}: fx.{key} must be one of {', '.join(allowed[key])}")
         for key in ("id", "badge", "callout", "lines", "steps"):
             if key not in chapter:
                 errors.append(f"{cid}: missing '{key}'")

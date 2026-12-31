@@ -30,7 +30,7 @@ from vlib.config import (STYLES, apply_style, cache_dir, is_url, load_config, ou
 from vlib.preview import preview_is_current, run_preview
 from vlib.record import AUTO_TARGET_FPS, record
 from vlib.sound import mix
-from vlib.storyboard import load_storyboard, marked_segments, validate
+from vlib.storyboard import KEYWORD_FX, load_storyboard, marked_segments, validate
 from vlib.timeline import build_timeline
 from vlib.voice import build_voice
 
@@ -119,6 +119,23 @@ def normalize_page_override(value):
     return str(Path(text).resolve())
 
 
+def fx_errors(block):
+    """Problems in project.json's styles.kinetic.fx."""
+    if not isinstance(block, dict):
+        return ["styles.kinetic.fx must be an object"]
+    errors = []
+    for key, value in block.items():
+        if key in ("enabled", "logo_glint"):
+            if not isinstance(value, bool):
+                errors.append(f"styles.kinetic.fx.{key} must be true or false")
+        elif key == "end_keyword":
+            if value not in KEYWORD_FX:
+                errors.append(f"styles.kinetic.fx.end_keyword must be one of {', '.join(KEYWORD_FX)}")
+        else:
+            errors.append(f"styles.kinetic.fx.{key} is not a known setting")
+    return errors
+
+
 def validate_project(project, page_override=None):
     """Return (errors, storyboard, config) for a project directory."""
     project = Path(project).resolve()
@@ -154,6 +171,8 @@ def validate_project(project, page_override=None):
             for key in ("video", "qa", "audio"):
                 if key in block and not isinstance(block[key], dict):
                     errors.append(f"styles.{style_name}.{key} must be an object")
+            if style_name == "kinetic" and block.get("fx") is not None:
+                errors.extend(fx_errors(block["fx"]))
     if str(config.get("theme") or "dark").lower() not in ("dark", "light"):
         errors.append("theme must be dark or light")
     if str((config.get("subtitle") or {}).get("style") or "plate") not in ("plate", "minimal"):
