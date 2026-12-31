@@ -110,12 +110,15 @@ def pick_logo(config, project):
 
 
 def read_storyboard(project):
-    """storyboard.json for the effect plan; None (no overrides, no steps) when it cannot be read."""
+    """storyboard.json for the effect plan; None (no overrides, no steps) when it cannot be read
+    or its structure is unusable."""
     try:
         data = json.loads((Path(project) / "storyboard.json").read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
         return None
-    return data if isinstance(data, dict) else None
+    if not isinstance(data, dict) or not isinstance(data.get("chapters"), list):
+        return None
+    return data if all(isinstance(c, dict) for c in data["chapters"]) else None
 
 
 def backdrop_top(config):

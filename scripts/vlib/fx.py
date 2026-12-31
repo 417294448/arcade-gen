@@ -10,7 +10,7 @@ from vlib.storyboard import marked_segments
 SHORT = {"zh": 6, "en": 18}          # longest keyword (non-space characters) that can flap
 LOGO_HOLD = 0.8                      # a locked logo must stay this long to earn a glint
 
-NUMBER = re.compile(r"\d{1,3}(?:,\d{3})+|\d+")
+NUMBER = re.compile(r"\d{1,3}(?:,\d{3})+|\d+", re.ASCII)   # ASCII only: the template tokenizer agrees
 JOINERS = "/:：-–−~～,"               # between two digits these make a date, time, range or decimal
 
 THEME_WORDS = {"theme", "dark", "light", "mode"}
@@ -23,6 +23,17 @@ SWITCH_MARKS = ("↔", "⇄", "切换", "switch", "toggle")
 
 def _latin(ch):
     return ch.isascii() and ch.isalnum()
+
+
+def _dict(value):
+    return value if isinstance(value, dict) else {}
+
+
+def _chapters(storyboard):
+    """Storyboard chapters by id; a malformed structure counts as no storyboard at all."""
+    if not isinstance(storyboard, dict) or not isinstance(storyboard.get("chapters"), list):
+        return {}
+    return {c.get("id"): c for c in storyboard["chapters"] if isinstance(c, dict) and c.get("id") is not None}
 
 
 def numbers(text):
@@ -100,16 +111,17 @@ def _keywords(text, lang, override, used, scene, warnings):
 def _card(card, chapter, source, lang, warnings):
     """Number and entrance motion of one chapter card; `source` is its storyboard chapter or {}."""
     out = {"number": "rise" if card["number"] == 1 else "roll", "entrance": "plain"}
-    wanted = (source.get("fx") or {}).get("card", "auto")
+    wanted = _dict(source.get("fx")).get("card", "auto")
     entrance = wanted
     if wanted == "auto":
-        selectors = [str(s.get("selector") or "") for s in source.get("steps", [])
-                     if s.get("do") in ("click", "restore")]
+        steps = source.get("steps") if isinstance(source.get("steps"), list) else []
+        selectors = [str(s.get("selector") or "") for s in steps
+                     if isinstance(s, dict) and s.get("do") in ("click", "restore")]
         kind = _switch_kind(chapter.get("callout") or "", selectors)
         entrance = f"flip-{kind}" if kind else "plain"
     if entrance == "flip-lang":
         other = "en" if lang == "zh" else "zh"
-        alt = str((source.get("badge") or {}).get(other) or "").strip()
+        alt = str(_dict(source.get("badge")).get(other) or "").strip()
         if not alt:
             if wanted == "flip-lang":
                 warnings.append(f"{card['id']}: fx 'flip-lang' needs a {other} badge; using 'plain'")
@@ -121,18 +133,18 @@ def _card(card, chapter, source, lang, warnings):
 
 def plan(tl, storyboard, config, lang):
     """Effect plan for every kinetic scene, or {} when project.json turns the effects off."""
-    options = ((config.get("styles") or {}).get("kinetic") or {}).get("fx") or {}
+    options = _dict(_dict(_dict(config.get("styles")).get("kinetic")).get("fx"))
     if options.get("enabled", True) is False:
         return {}
     marks = tl.get("stage") or {}
-    source = {c.get("id"): c for c in (storyboard or {}).get("chapters", [])}
+    source = _chapters(storyboard)
     chapters = {c["id"]: c for c in tl["chapters"]}
     first = tl["chapters"][0]
     glint = options.get("logo_glint", True) is not False
     warnings, used = [], set()
 
     hook = first.get("hook", "")
-    override = ((source.get(first["id"]) or {}).get("fx") or {}).get("keyword", "auto")
+    override = _dict(_dict(source.get(first["id"])).get("fx")).get("keyword", "auto")
     intro = {"keyword": _keywords(hook, lang, override, used, "intro", warnings), "glint": False}
     if glint and marks.get("intro"):
         m = marks["intro"]

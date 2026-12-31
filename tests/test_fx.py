@@ -61,6 +61,10 @@ class NumbersTest(unittest.TestCase):
                      "10–20", "3~5", "3,5"):
             self.assertEqual(fx.numbers(text), [], text)
 
+    def test_full_width_digits_are_not_counted(self):
+        # The template tokenizer only knows ASCII digits; counting ４７０ would split the cells.
+        self.assertEqual(fx.numbers("４７０"), [])
+
 
 class KeywordRuleTest(unittest.TestCase):
     def test_muse_flaps_the_hook_and_glints_the_title(self):
@@ -244,6 +248,18 @@ class SceneParamsTest(unittest.TestCase):
         self.assertEqual(self.scenes(project=root)["card-language"]["fx"]["entrance"], "plain")
         (root / "storyboard.json").write_text("{", encoding="utf-8")
         self.assertEqual(self.scenes(project=root)["card-dark"]["fx"]["entrance"], "flip-theme")
+
+    def test_malformed_storyboard_structure_is_ignored(self):
+        root = Path(tempfile.mkdtemp())
+        plain = {k: v.get("fx") for k, v in self.scenes(project=root).items()}
+        (root / "storyboard.json").write_text('{"chapters": "x"}', encoding="utf-8")
+        self.assertEqual({k: v.get("fx") for k, v in self.scenes(project=root).items()}, plain)
+        (root / "storyboard.json").write_text(json.dumps({"chapters": [{"id": "dark", "fx": "x"}]}), encoding="utf-8")
+        self.assertEqual({k: v.get("fx") for k, v in self.scenes(project=root).items()}, plain)
+
+    def test_non_object_fx_options_are_ignored(self):
+        default = self.scenes()["intro"]["fx"]
+        self.assertEqual(self.scenes(styles={"kinetic": {"fx": "on"}})["intro"]["fx"], default)
 
 
 if __name__ == "__main__":
