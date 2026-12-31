@@ -12,6 +12,13 @@ ROOT = Path(__file__).resolve().parent.parent
 MUSE = ROOT / "projects" / "muse-p0"
 FPS = 30
 
+FLAPS = """() => Array.from(document.querySelectorAll('.flap')).map((e) => {
+  const cs = getComputedStyle(e); const m = new DOMMatrixReadOnly(cs.transform);
+  return {text: e.textContent, a: m.a, d: m.d, opacity: parseFloat(cs.opacity)};
+})"""
+COUNTS = """() => Array.from(document.querySelectorAll('.count')).map((e) => ({
+  text: e.textContent, width: e.offsetWidth}))"""
+
 TL = {
     "total": 20.0,
     "chapters": [{"id": "intro", "start": 0.0, "end": 6.0, "badge": "", "callout": "", "hook": ""},
@@ -93,9 +100,9 @@ class KineticStageTest(unittest.TestCase):
         cls._pw.stop()
 
     @classmethod
-    def render(cls, params, t):
-        """Render one transparent frame of `params` at time t. render_scene writes a single frame:
-        a card keeps its own duration (its exit is timed off it) and gets one frame via fps."""
+    def load(cls, params):
+        """Make the page show `params`: render_scene writes a single frame (a card keeps its own
+        duration because its exit is timed off it); a cached scene only needs navigating back."""
         key = scene_key(params)
         if key not in cls._scenes:
             out = cls.tmp / key
@@ -107,11 +114,23 @@ class KineticStageTest(unittest.TestCase):
             cls.page.goto((cls._scenes[key] / "scene.html").resolve().as_uri())
             cls.page.evaluate("() => window.ready")
         cls._current = key
+
+    @classmethod
+    def render(cls, params, t):
+        """Render one transparent frame of `params` at time t."""
+        cls.load(params)
         cls.page.evaluate("t => window.seek(t)", t)
         cls._count += 1
         path = cls.tmp / f"frame-{cls._count:04d}.png"
         cls.page.screenshot(path=str(path), omit_background=True)
         return Image.open(path).convert("RGBA")
+
+    @classmethod
+    def dom(cls, params, t, script):
+        """Seek to t and evaluate `script` in the scene page."""
+        cls.load(params)
+        cls.page.evaluate("t => window.seek(t)", t)
+        return cls.page.evaluate(script)
 
     shot = render
 
@@ -130,21 +149,75 @@ class KineticStageTest(unittest.TestCase):
 
     def test_seek_is_deterministic(self):
         p = intro_params("en", logo="svg", hook="Pick the [right model].")
-        t = p["marks"]["hook_at"] + 0.25                      # 乱码进行中
+        t = p["marks"]["hook_at"] + 0.3                       # 翻牌进行中
         a = self.shot(p, t)
         self.shot(p, t + 2.0)
         b = self.shot(p, t)
         self.assertEqual(a.tobytes(), b.tobytes())
+        q = outro_params("zh", title="选型[不再纠结]。")
+        t = 1.1                                               # 副标题计数进行中
+        a = self.shot(q, t)
+        self.shot(q, t + 1.5)
+        b = self.shot(q, t)
+        self.assertEqual(a.tobytes(), b.tobytes())
 
-    def test_scramble_keeps_headline_steady(self):
-        """The centred hook line must not reflow sideways while the keyword scrambles."""
+    def test_flap_keeps_headline_steady(self):
+        """The centred hook line must not reflow sideways while the keyword flips cards."""
+        for lang, hook in (("en", "Pick the [right model]."), ("zh", "选模型，[不再靠猜]。")):
+            p = intro_params(lang, logo="svg", hook=hook)
+            hook_at = p["marks"]["hook_at"]
+            lefts = []
+            for d in (0.25, 0.35, 0.45, 0.55, 0.65):          # flip window, then settled
+                alpha = self.render(p, hook_at + d).crop((0, 400, 1920, 640)).getchannel("A")
+                lefts.append(alpha.point(lambda v: 255 if v > 128 else 0).getbbox()[0])
+            self.assertLessEqual(max(lefts) - min(lefts), 1, (lang, lefts))
+
+    def test_flap_settles_on_keyword(self):
+        for lang, hook, keyword in (("en", "Pick the [right model].", "rightmodel"),
+                                    ("zh", "选模型，[不再靠猜]。", "不再靠猜")):
+            p = intro_params(lang, logo="svg", hook=hook)
+            hook_at = p["marks"]["hook_at"]
+            before = self.dom(p, hook_at + 0.1, FLAPS)
+            self.assertEqual(len(before), len(keyword), lang)
+            self.assertTrue(all(f["opacity"] == 0 for f in before), (lang, before))
+            mid = self.dom(p, hook_at + 0.3, FLAPS)
+            self.assertNotEqual("".join(f["text"] for f in mid), keyword, lang)
+            done = self.dom(p, p["marks"]["highlight_at"], FLAPS)
+            self.assertEqual("".join(f["text"] for f in done), keyword, lang)
+            for f in done:
+                self.assertAlmostEqual(f["a"], 1, places=2, msg=lang)
+                self.assertAlmostEqual(f["d"], 1, places=2, msg=lang)
+                self.assertGreaterEqual(f["opacity"], 0.999, lang)
+
+    def test_outro_subtitle_counts(self):
+        for lang, title in (("zh", "选型[不再纠结]。"), ("en", "Choose [with confidence].")):
+            p = outro_params(lang, title=title)
+            late = self.dom(p, 2.0, COUNTS)
+            early = self.dom(p, 0.8, COUNTS)
+            self.assertEqual([c["text"] for c in late], ["470", "7"], lang)
+            self.assertEqual([c["width"] for c in early], [c["width"] for c in late], lang)
+            for e, l in zip(early, late):
+                self.assertLess(int(e["text"].replace(",", "")), int(l["text"].replace(",", "")), lang)
+
+    def test_count_thousands_and_emoji(self):
+        p = intro_params("zh", logo="svg", hook="共 [1,200 个] 模型")
+        counts = self.dom(p, p["marks"]["highlight_at"] + 0.2, COUNTS)
+        self.assertEqual([c["text"] for c in counts], ["1,200"])
+        q = intro_params("zh", logo="svg", hook="[🚀 470+]")
+        counts = self.dom(q, q["marks"]["highlight_at"] + 0.2, COUNTS)
+        self.assertEqual([c["text"] for c in counts], ["470"])
+
+    def test_scene_without_fx_renders_plain(self):
         p = intro_params("en", logo="svg", hook="Pick the [right model].")
-        hook_at = p["marks"]["hook_at"]
-        lefts = []
-        for d in (0.15, 0.25, 0.3, 0.35, 0.45, 0.65):         # scramble ticks, then settled
-            alpha = self.render(p, hook_at + d).crop((0, 400, 1920, 640)).getchannel("A")
-            lefts.append(alpha.point(lambda v: 255 if v > 128 else 0).getbbox()[0])
-        self.assertLessEqual(max(lefts) - min(lefts), 1, lefts)
+        p.pop("fx")
+        img = self.render(p, p["marks"]["highlight_at"] + 0.3)
+        self.assertGreater(img.crop((0, 400, 1920, 640)).getchannel("A").getextrema()[1], 200)
+        none_js = "() => document.querySelectorAll('.flap, .count').length"
+        self.assertEqual(self.dom(p, p["marks"]["highlight_at"], none_js), 0)
+        q = outro_params("zh", title="选型[不再纠结]。")
+        q.pop("fx")
+        self.render(q, 2.0)
+        self.assertEqual(self.dom(q, 2.0, none_js), 0)
 
     def test_card_renders_and_exits(self):
         for lang, title in (("zh", "搜索"), ("en", "Search")):

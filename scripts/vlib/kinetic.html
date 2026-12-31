@@ -6,7 +6,7 @@
      injects window.STAGE, awaits window.ready, then calls window.seek(t) per frame and screenshots.
      Every frame is a pure function of t so any frame can be rendered in any order: the DOM and all
      tweens are built once into one paused timeline and window.seek only sets tl.totalTime(t, true)
-     plus the deterministic derived(t) (scramble and URL typing). -->
+     plus the deterministic derived(t) (card flips, counting and URL typing). -->
 <style>
   html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: transparent; }
   body { color: var(--fg); -webkit-font-smoothing: antialiased; text-rendering: geometricPrecision; }
@@ -23,6 +23,9 @@
   .hl { position: relative; display: inline-block; vertical-align: top; isolation: isolate; }
   .hl .bar { position: absolute; left: -0.14em; right: -0.14em; top: 0.1em; bottom: 0.04em; z-index: -1;
              background: var(--brand); border-radius: 0.1em; transform-origin: left center; transform: scaleX(0); }
+  /* Scene effects: flip cells keep the target glyph's width, count cells the final value's width. */
+  .flap { display: inline-block; text-align: center; transform-origin: 50% 50%; }
+  .count { display: inline-block; text-align: right; font-variant-numeric: tabular-nums; }
   .headline, .word { font-weight: 700; letter-spacing: -0.01em; color: var(--fg); }
   .sub { font-weight: 500; color: var(--fg2); }
   .url { font-weight: 600; color: var(--fg); letter-spacing: 0.01em; }
@@ -68,7 +71,6 @@
   const M = S.marks || {};
   const ZH = S.lang === "zh";
   const FPS = S.fps || 30;
-  const SCRAMBLE_DUR = 0.5;   // hook scramble decode, seconds
   const TYPE_CPS = 28;        // outro URL typing speed, characters per second
 
   // Inter ships with the repository; STAGE.fonts holds the local file URIs for the two weights.
@@ -93,6 +95,7 @@
   CustomEase.create("kin.inOut", "0.87,0,0.13,1");
   CustomEase.create("kin.in", "0.7,0,0.84,0");
   CustomEase.create("kin.back", "0.34,1.36,0.64,1");
+  const EASE_IN = gsap.parseEase("kin.in"), EASE_OUT = gsap.parseEase("kin.out");
 
   // ---- builders ----------------------------------------------------------------------------
   const el = (tag, cls, parent) => { const e = document.createElement(tag); if (cls) e.className = cls; (parent || document.body).appendChild(e); return e; };
@@ -108,10 +111,10 @@
   }
 
   // Latin words stay whole, CJK characters animate one by one, spaces are kept as their own tokens.
-  const TOKEN = /[A-Za-z0-9][A-Za-z0-9'’+.\-]*|\s+|./gu;
+  // A thousands-grouped integer stays in one token so a counter never splits at the comma.
+  const TOKEN = /\d{1,3}(?:,\d{3})+|[A-Za-z0-9][A-Za-z0-9'’+.\-]*|\s+|./gu;
 
-  // Deterministic scramble: fixed integer mixing of (char index, frame), never Math.random.
-  const POOL = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+  // Deterministic mixing of integers: transition cards and nothing else, never Math.random.
   function hash(i, f) {
     let h = Math.imul(i + 1, 0x9E3779B1) ^ Math.imul(f + 1, 0x85EBCA6B);
     h = Math.imul(h ^ (h >>> 15), 0x2C1B3C6D);
@@ -121,27 +124,114 @@
     return h >>> 0;
   }
 
+  // Counters format with thousands separators exactly when their final text has them.
+  const formatter = (final) => final.includes(",")
+    ? (v) => String(v).replace(/\B(?=(\d{3})+(?!\d))/g, ",") : (v) => String(v);
+
+  // Split text into plain and counted runs; `nums` are [start, end, value] code point offsets.
+  function splitNumbers(text, nums) {
+    const cps = Array.from(text);
+    const out = [];
+    let at = 0;
+    for (const [s, e, value] of nums) {
+      if (s > at) out.push({ text: cps.slice(at, s).join("") });
+      const final = cps.slice(s, e).join("");
+      out.push({ num: value, final, fmt: formatter(final) });
+      at = e;
+    }
+    if (at < cps.length) out.push({ text: cps.slice(at).join("") });
+    return out;
+  }
+
+  // Transition cards come from the line itself: unique non-space, non-punctuation characters
+  // (Latin letters and digits in English), never the target glyph or the previous card.
+  const CARD_PUNCT = /[\s\p{P}\p{S}]/u;
+  function cardPool(text) {
+    const seen = new Set(), out = [];
+    for (const ch of Array.from(text)) {
+      if (ZH ? CARD_PUNCT.test(ch) : !/^[A-Za-z0-9]$/.test(ch)) continue;
+      if (!seen.has(ch)) { seen.add(ch); out.push(ch); }
+    }
+    return out;
+  }
+  function pickCard(i, k, pool, avoid) {
+    const ok = pool.filter((ch) => !avoid.includes(ch));
+    return ok.length ? ok[hash(i, k) % ok.length] : null;
+  }
+
+  // Natural width of one glyph at the line's final font.
+  function measureChar(line, ch) {
+    const s = document.createElement("span");
+    Object.assign(s.style, { position: "absolute", visibility: "hidden", whiteSpace: "pre", left: "0", top: "0" });
+    s.textContent = ch;
+    line.appendChild(s);
+    const w = s.getBoundingClientRect().width;
+    s.remove();
+    return w;
+  }
+
   // Masked tokens: each word/CJK character sits in an overflow-hidden mask (.m) around a movable .t.
-  // Highlight segments wrap their tokens in one .hl with a .bar behind them. With `scramble`, the
-  // latin letters and digits of highlighted tokens are split into per-character spans (.c).
-  function tokens(text, parent, scramble) {
-    const out = { toks: [], bars: [], chars: [], hlToks: [] };
+  // Highlight segments wrap their tokens in one .hl with a .bar behind them. `fx` is the segment
+  // plan from S.fx.keyword: "flap" turns every non-space character into a flip cell (.flap), and
+  // "count" wraps the planned integers in counter cells (.count) inside their tokens.
+  function tokens(text, parent, fx) {
+    const out = { toks: [], bars: [], hlToks: [], flaps: [], counts: [], segs: [] };
+    let hlIndex = 0;
     for (const seg of segments(text)) {
       const host = seg.hl ? el("span", "hl", parent) : parent;
       if (seg.hl) out.bars.push(el("span", "bar", host));
-      for (const piece of seg.text.match(TOKEN) || []) {
-        const m = el("span", "m", host);
-        const t = el("span", "t", m);
-        if (/^\s+$/.test(piece)) { t.textContent = piece; continue; }
-        const tok = { m, t, host };
-        out.toks.push(tok);
-        if (seg.hl) out.hlToks.push(tok);
-        if (scramble && seg.hl) {
-          for (const ch of piece) {
-            if (/[A-Za-z0-9]/.test(ch)) { const c = el("span", "c", t); c.textContent = ch; out.chars.push({ el: c, ch }); }
-            else t.appendChild(document.createTextNode(ch));
-          }
-        } else t.textContent = piece;
+      const plan = seg.hl ? (fx[hlIndex++] || { effect: "rise", numbers: [] }) : {};
+      if (plan.effect === "flap") {
+        const cells = [];
+        const firstTok = out.toks.length;
+        let ci = 0;
+        for (const ch of Array.from(seg.text)) {
+          const m = el("span", "m", host), t = el("span", "t", m);
+          t.textContent = ch;
+          if (/^\s$/.test(ch)) continue;
+          t.classList.add("flap");
+          const tok = { m, t, host, index: out.toks.length, flap: true };
+          out.toks.push(tok); out.hlToks.push(tok);
+          const cell = { t, target: ch, i: ci++ };
+          cells.push(cell); out.flaps.push(cell);
+        }
+        out.segs.push({ firstTok, cells });
+      } else {
+        const nums = plan.effect === "count" ? plan.numbers || [] : [];
+        const cps = Array.from(seg.text);
+        const own = new Array(cps.length).fill(-1);
+        nums.forEach(([s, e], k) => { for (let j = s; j < e && j < own.length; j++) own[j] = k; });
+        const utf2cp = [];                              // UTF-16 index -> code point index in seg.text
+        let cp = 0;
+        for (const ch of cps) { for (let k = 0; k < ch.length; k++) utf2cp.push(cp); cp++; }
+        utf2cp.push(cp);
+        for (const match of seg.text.matchAll(TOKEN)) {
+          const piece = match[0];
+          const m = el("span", "m", host), t = el("span", "t", m);
+          if (/^\s+$/.test(piece)) { t.textContent = piece; continue; }
+          const tok = { m, t, host, index: out.toks.length };
+          out.toks.push(tok); out.hlToks.push(tok);
+          if (!nums.length) { t.textContent = piece; continue; }
+          // A token holding a counted integer splits into plain text and .count cells.
+          const start = utf2cp[match.index];
+          let cur = -1, buf = "";
+          const flush = () => {
+            if (!buf) return;
+            if (cur >= 0) {
+              const cell = el("span", "count", t);
+              cell.textContent = buf;
+              const entry = { el: cell, value: nums[cur][2], final: buf, fmt: formatter(buf), tok };
+              out.counts.push(entry);
+            } else t.appendChild(document.createTextNode(buf));
+            buf = "";
+          };
+          Array.from(piece).forEach((ch, k) => {
+            const k2 = own[start + k];
+            if (k2 !== cur) { flush(); cur = k2; }
+            buf += ch;
+          });
+          flush();
+        }
       }
     }
     return out;
@@ -154,39 +244,63 @@
     return size;
   }
 
-  function maskedLineIn(text, cls, size, maxW, min, parent, scramble) {
+  // Cells keep the width of their final glyph (fit after fitWidth) so swapping glyphs never reflows
+  // the centred line sideways. Flap cells also pre-measure their transition cards' scaleX.
+  function settleFlaps(tk, text) {
+    if (!tk.flaps.length) return;
+    const pool = cardPool(text.replace(/[[\]]/g, ""));
+    for (const cell of tk.flaps) {
+      const w = cell.t.getBoundingClientRect().width;
+      cell.t.style.width = `${w}px`;
+      cell.t1 = pickCard(cell.i, 0, pool, [cell.target]);
+      cell.t2 = cell.t1 == null ? null : pickCard(cell.i, 1, pool, [cell.target, cell.t1]);
+      cell.sx = {};
+      for (const ch of [cell.t1, cell.t2]) {
+        if (ch == null || ch in cell.sx) continue;
+        const cw = measureChar(tk.line, ch);
+        cell.sx[ch] = cw > w ? Math.max(0.05, w / cw) : 1;
+      }
+    }
+  }
+
+  function maskedLineIn(text, cls, size, maxW, min, parent, fx) {
     const line = el("div", `line ${cls}`, parent);
     line.style.fontSize = `${size}px`;
-    const tk = tokens(text, line, scramble);
+    const tk = tokens(text, line, fx || []);
     fitWidth(line, maxW, min);
-    // Scramble glyphs swap inside cells as wide as the real glyph: proportional substitute glyphs
-    // would change the keyword's width every tick and jitter the centred line sideways.
-    for (const c of tk.chars) {
-      c.el.style.display = "inline-block";
-      c.el.style.width = `${c.el.getBoundingClientRect().width}px`;
-      c.el.style.textAlign = "center";
-    }
-    return Object.assign({ line }, tk);
+    for (const c of tk.counts) c.el.style.width = `${c.el.getBoundingClientRect().width}px`;
+    tk.line = line;
+    settleFlaps(tk, text);
+    return tk;
   }
 
   // Centred masked line with its vertical centre at cy.
-  function maskedLine(text, cls, size, maxW, min, cy, parent, scramble) {
+  function maskedLine(text, cls, size, maxW, min, cy, parent, fx) {
     const wrap = el("div", "wrap", parent);
     wrap.style.top = `${cy}px`;
-    const h = maskedLineIn(text, cls, size, maxW, min, wrap, scramble);
+    const h = maskedLineIn(text, cls, size, maxW, min, wrap, fx);
     h.wrap = wrap;
     return h;
   }
 
-  // Plain (unmasked) centred line that fades in as a whole.
-  function plainLine(text, cls, size, maxW, min, cy, parent) {
+  // Plain (unmasked) centred line that fades in as a whole; `numbers` become counter cells.
+  function plainLine(text, cls, size, maxW, min, cy, parent, numbers) {
     const wrap = el("div", "wrap", parent);
     wrap.style.top = `${cy}px`;
     const line = el("div", `line plain ${cls}`, wrap);
     line.style.fontSize = `${size}px`;
-    line.textContent = text;
+    const counts = [];
+    if (numbers && numbers.length) {
+      for (const run of splitNumbers(text, numbers)) {
+        if (run.final == null) { line.appendChild(document.createTextNode(run.text)); continue; }
+        const c = el("span", "count", line);
+        c.textContent = run.final;
+        counts.push({ el: c, value: run.num, final: run.final, fmt: run.fmt });
+      }
+    } else line.textContent = text;
     fitWidth(line, maxW, min);
-    return { wrap, line };
+    for (const c of counts) c.el.style.width = `${c.el.getBoundingClientRect().width}px`;
+    return { wrap, line, counts };
   }
 
   // URL line typed character by character in derived(t): every character is its own span, plus a
@@ -210,9 +324,11 @@
   }
 
   // ---- shared motion -----------------------------------------------------------------------
-  // Tokens rise out of their masks (yPercent 110 -> 0).
+  // Tokens rise out of their masks (yPercent 110 -> 0). Flap cells appear in place instead and
+  // still count in the stagger order.
   function rise(tl, toks, at, stagger, dur) {
     toks.forEach((tk, i) => {
+      if (tk.flap) return;
       tl.fromTo(tk.t, { yPercent: 110 }, { yPercent: 0, duration: dur, ease: "kin.out" }, at + i * stagger);
     });
   }
@@ -237,6 +353,17 @@
       const centre = (tk.m.offsetLeft + tk.m.offsetWidth / 2) / width;
       tl.set(tk.t, { color: C.hltext }, at + crossing(ease, Math.max(0, Math.min(1, centre))) * dur);
     });
+  }
+
+  // One flip cell at time t: two 2D flips per glyph (down kin.in, up kin.out, 0.06:0.07), dimming
+  // with the vertical scale. The first transition card shows at once; hidden before the start.
+  function setFlap(cell, ch, sy, opacity) {
+    if (cell.t.textContent !== ch) cell.t.textContent = ch;
+    const sx = (cell.sx && cell.sx[ch]) || 1;
+    const tf = `scale(${sx}, ${sy.toFixed(4)})`;
+    if (cell.t.style.transform !== tf) cell.t.style.transform = tf;
+    const o = opacity.toFixed(3);
+    if (cell.t.style.opacity !== o) cell.t.style.opacity = o;
   }
 
   function rgb(hex) {
@@ -335,7 +462,7 @@
     else if (S.logo) { size(...fit()); bitmapReveal(tl, push, start, lock); }
     else if (S.brand_name) {
       // No logo: the brand name is the wordmark, its tokens rising out of masks.
-      const w = maskedLineIn(S.brand_name, "word", 96, Math.min(widthCap, 1200), 40, push, false);
+      const w = maskedLineIn(S.brand_name, "word", 96, Math.min(widthCap, 1200), 40, push, []);
       size(w.line.offsetWidth, w.line.offsetHeight);
       rise(tl, w.toks, start + 0.15, heroStagger(w.toks.length), 0.7);
     }
@@ -347,10 +474,35 @@
     return box;
   }
 
+  // Flap windows run from a segment's first token rise time to the highlight bar start; every
+  // cell must settle before the window ends, so the stagger compresses (never below 0.015 s).
+  function scheduleFlaps(flaps, h, at, stagger, barAt) {
+    const span = ZH ? 0.06 : 0.04;
+    for (const seg of h.segs) {
+      const n = seg.cells.length;
+      if (!n) continue;
+      const ws = at + seg.firstTok * stagger;
+      const win = Math.max(0, barAt - ws);
+      const st = n > 1 ? Math.max(0.015, Math.min(span, (win - 0.26) / (n - 1))) : 0;
+      const dur = Math.min(0.26, Math.max(0.182, win - (n - 1) * st));
+      seg.cells.forEach((cell, i) => flaps.push({ cell, start: ws + i * st, dur }));
+    }
+  }
+
+  // Counters start with their token's rise (or the subtitle fade), last 0.8 s at most and land
+  // before the highlight bar starts drawing.
+  function scheduleCounts(counts, list, at, stagger, barAt) {
+    for (const c of list) {
+      const start = at + c.tok.index * stagger;
+      counts.push({ el: c.el, value: c.value, final: c.final, fmt: c.fmt, start,
+                    dur: Math.max(0, Math.min(0.8, barAt - start)) });
+    }
+  }
+
   // ---- scenes ------------------------------------------------------------------------------
   function build() {
     const tl = gsap.timeline({ paused: true });
-    let scramble = [], scrambleAt = 0;
+    const flaps = [], counts = [];
     let typed = [], typedAt = 0, typedRule = null, typedEnds = [], typedWidth = 1;
 
     if (S.mode === "card") {
@@ -368,7 +520,7 @@
       tt.textContent = ` / ${String(S.total).padStart(2, "0")}`;
       const title = el("div", "card-title", row);
       title.style.fontSize = "56px";
-      const tk = tokens(S.title || "", title, false);
+      const tk = tokens(S.title || "", title, []);
       const rule = el("div", "rule", title);
       // The whole row must fit 1560 px: shrink the title first, then the number.
       let size = 56;
@@ -384,28 +536,39 @@
       tl.fromTo(card, { opacity: 1, y: 0 }, { opacity: 0, y: -24, duration: 0.35, ease: "kin.in" }, D - 0.35);
     } else if (S.mode === "intro") {
       const lock = M.logo_lock, hookAt = M.hook_at, riseAt = M.rise_at;
-      const hook = S.hook ? maskedLine(S.hook, "headline", ZH ? 104 : 96, 1560, 40, 520, document.body, true) : null;
+      const hookFx = (S.fx && S.fx.keyword) || [];
+      const hook = S.hook ? maskedLine(S.hook, "headline", ZH ? 104 : 96, 1560, 40, 520, document.body, hookFx) : null;
       buildLogo(tl, { cy: 540, heightCap: 170, widthCap: 880, start: 0, lock, exitAt: hook ? hookAt - 0.5 : riseAt });
       if (hook) {
-        rise(tl, hook.toks, hookAt, heroStagger(hook.toks.length), 0.7);
+        const st = heroStagger(hook.toks.length);
+        rise(tl, hook.toks, hookAt, st, 0.7);
         highlight(tl, hook, M.highlight_at, 0.5);
         tl.fromTo(hook.line, { y: 0, opacity: 1, filter: "blur(0px)" },
           { y: -40, opacity: 0, filter: "blur(10px)", duration: 0.6, ease: "kin.in" }, riseAt);
-        scramble = hook.chars; scrambleAt = hookAt;
+        scheduleFlaps(flaps, hook, hookAt, st, M.highlight_at);
+        scheduleCounts(counts, hook.counts, hookAt, st, M.highlight_at);
       }
     } else {
       // outro: end card (title, subtitle, typed URL), then the logo bookend with ripples and legal line.
       const card = el("div", "card");
       const hasSub = !!S.subtitle, hasUrl = !!S.url;
-      const title = S.title ? maskedLine(S.title, "headline", ZH ? 88 : 84, 1560, 40, hasSub ? 470 : 500, card, false) : null;
-      const sub = hasSub ? plainLine(S.subtitle, "sub", 34, 1400, 40, 560, card) : null;
+      const titleFx = (S.fx && S.fx.keyword) || [];
+      const subFx = (S.fx && S.fx.subtitle_numbers) || [];
+      const title = S.title ? maskedLine(S.title, "headline", ZH ? 88 : 84, 1560, 40, hasSub ? 470 : 500, card, titleFx) : null;
+      const sub = hasSub ? plainLine(S.subtitle, "sub", 34, 1400, 40, 560, card, subFx) : null;
       const url = hasUrl ? typedLine(S.url, "url", 34, 1200, 40, hasSub ? 650 : 610, card) : null;
       if (title) {
         const st = heroStagger(title.toks.length);
+        const barAt = 0.2 + Math.max(0, title.toks.length - 1) * st + 0.3;
         rise(tl, title.toks, 0.2, st, 0.7);
-        highlight(tl, title, 0.2 + Math.max(0, title.toks.length - 1) * st + 0.3, 0.5);
+        highlight(tl, title, barAt, 0.5);
+        scheduleFlaps(flaps, title, 0.2, st, barAt);
+        scheduleCounts(counts, title.counts, 0.2, st, barAt);
       }
-      if (sub) tl.fromTo(sub.line, { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.6, ease: "kin.out" }, 0.7);
+      if (sub) {
+        tl.fromTo(sub.line, { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.6, ease: "kin.out" }, 0.7);
+        for (const c of sub.counts) counts.push({ el: c.el, value: c.value, final: c.final, fmt: c.fmt, start: 0.7, dur: 0.8 });
+      }
       if (url) {
         typed = url.chars; typedRule = url.rule; typedEnds = url.ends; typedWidth = url.width; typedAt = 1.0;
       }
@@ -432,16 +595,25 @@
       }
     }
 
-    // Scramble and typing are recomputed from t on every seek: they never ride the timeline.
+    // Card flips, counting and typing are recomputed from t on every seek: they never ride the timeline.
     const derived = (t) => {
-      if (scramble.length) {
-        const f = Math.floor((t * FPS) / 2), n = scramble.length;
-        const p = Math.max(0, Math.min(1, (t - scrambleAt) / SCRAMBLE_DUR));
-        for (let i = 0; i < n; i++) {
-          const c = scramble[i];
-          const ch = p >= 1 || i < p * n ? c.ch : POOL[hash(i, f) % POOL.length];
-          if (c.el.textContent !== ch) c.el.textContent = ch;
-        }
+      for (const f of flaps) {
+        const c = f.cell, tau = t - f.start;
+        if (tau < 0) { setFlap(c, c.target, 1, 0); continue; }
+        if (tau >= f.dur || c.t1 == null) { setFlap(c, c.target, 1, 1); continue; }
+        const flip = f.dur / 2, down = flip * 6 / 13, up = flip * 7 / 13;
+        const k = tau < flip ? 0 : 1, u = tau - k * flip;
+        const old = k === 0 ? c.t1 : (c.t2 != null ? c.t2 : c.target);
+        const next = k === 0 ? (c.t2 != null ? c.t2 : c.target) : c.target;
+        let ch, sy;
+        if (u < down) { ch = old; sy = 1 - EASE_IN(Math.min(1, Math.max(0, u / down))); }
+        else { ch = next; sy = EASE_OUT(Math.min(1, Math.max(0, (u - down) / up))); }
+        setFlap(c, ch, sy, 0.55 + 0.45 * sy);
+      }
+      for (const c of counts) {
+        const p = t < c.start ? 0 : c.dur > 0 ? Math.min(1, (t - c.start) / c.dur) : 1;
+        const txt = p >= 1 ? c.final : c.fmt(Math.round(c.value * EASE_OUT(p)));
+        if (c.el.textContent !== txt) c.el.textContent = txt;
       }
       if (typed.length) {
         const x = (t - typedAt) * TYPE_CPS;            // fractional characters typed so far
