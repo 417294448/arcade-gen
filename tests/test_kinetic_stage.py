@@ -1,0 +1,161 @@
+"""Browser tests for kinetic.html: the GSAP-driven intro, chapter card and outro motion."""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from PIL import Image
+
+from vlib.stage import render_scene, scene_key, scenes
+
+ROOT = Path(__file__).resolve().parent.parent
+MUSE = ROOT / "projects" / "muse-p0"
+FPS = 30
+
+TL = {
+    "total": 20.0,
+    "chapters": [{"id": "intro", "start": 0.0, "end": 6.0, "badge": "", "callout": "", "hook": ""},
+                 {"id": "a", "start": 6.0, "end": 14.0, "badge": "A", "callout": ""},
+                 {"id": "outro", "start": 14.0, "end": 20.0, "badge": "", "callout": ""}],
+    "lines": [],
+    "stage": {"intro": {"start": 0.0, "end": 6.0, "logo_lock": 1.1, "hook_at": 2.85, "highlight_at": 3.45, "rise_at": 5.1},
+              "outro": {"start": 15.0, "end": 20.0, "logo_at": 17.0, "logo_lock": 18.1}},
+}
+
+
+def _config(logo, theme="light"):
+    return {"logo": logo, "theme": theme, "brand_color": "#1F7A8A", "repo": "example.com", "brand_name": "muse",
+            "legal": {"zh": "文中提及的模型名称与商标归各自厂商所有。",
+                      "en": "All model names and trademarks belong to their respective owners."},
+            "end_card": {"en": {"title": "", "subtitle": ""}, "zh": {"title": "", "subtitle": ""}}}
+
+
+def _timeline(hook="", cards=None):
+    tl = json.loads(json.dumps(TL))
+    tl["chapters"][0]["hook"] = hook
+    tl["stage"]["cards"] = cards or []
+    return tl
+
+
+def _empty_project(prefix):
+    root = Path(tempfile.mkdtemp(prefix=f"kinetic-{prefix}-"))
+    (root / "source").mkdir()
+    return root
+
+
+def intro_params(lang, logo="svg", hook=""):
+    """Intro scene params for one logo variant: muse-p0's SVG, a PNG, a text-only SVG, or none."""
+    if logo == "svg":
+        project, cfg = MUSE, _config("source/logo-dark.svg")
+    elif logo == "png":
+        project = _empty_project("png")
+        Image.new("RGBA", (480, 120), (255, 255, 255, 255)).save(project / "source" / "logo.png")
+        cfg = _config("source/logo.png", theme="dark")
+    elif logo == "text_only_svg":
+        project = _empty_project("text")
+        (project / "source" / "logo.svg").write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 120" width="600" height="120">'
+            '<text x="20" y="92" font-size="88" fill="#FFFFFF">muse</text></svg>', encoding="utf-8")
+        cfg = _config("source/logo.svg", theme="dark")
+    else:
+        project, cfg = _empty_project("none"), _config("", theme="dark")
+    return scenes(_timeline(hook=hook), cfg, project, lang, style="kinetic", fps=FPS)["intro"]
+
+
+def card_params(lang, number, total, title):
+    cards = [{"id": "a", "start": 6.0, "end": 7.2, "number": number, "total": total, "title": title}]
+    return scenes(_timeline(cards=cards), _config("source/logo-dark.svg"), MUSE, lang, style="kinetic", fps=FPS)["card-a"]
+
+
+def outro_params(lang, title, url="example.com"):
+    cfg = _config("source/logo-dark.svg")
+    cfg["repo"] = url
+    sub = "470+ models · 7 vendors · Bilingual" if lang == "en" else "470+ 模型 · 7 大厂商 · 中英双语"
+    cfg["end_card"][lang] = {"title": title, "subtitle": sub}
+    return scenes(_timeline(), cfg, MUSE, lang, style="kinetic", fps=FPS)["outro"]
+
+
+class KineticStageTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from playwright.sync_api import sync_playwright
+        cls._pw = sync_playwright().start()
+        cls.browser = cls._pw.chromium.launch()
+        cls.page = cls.browser.new_page(viewport={"width": 1920, "height": 1080}, device_scale_factor=1)
+        cls.tmp = Path(tempfile.mkdtemp(prefix="kinetic-frames-"))
+        cls._scenes = {}
+        cls._current = None
+        cls._count = 0
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.browser.close()
+        cls._pw.stop()
+
+    @classmethod
+    def render(cls, params, t):
+        """Render one transparent frame of `params` at time t. render_scene writes a single frame:
+        a card keeps its own duration (its exit is timed off it) and gets one frame via fps."""
+        key = scene_key(params)
+        if key not in cls._scenes:
+            out = cls.tmp / key
+            short = (dict(params, fps=1 / params["duration"]) if params["mode"] == "card"
+                     else dict(params, duration=1 / params["fps"]))
+            render_scene(short, out, cls.page)
+            cls._scenes[key] = out
+        elif cls._current != key:
+            cls.page.goto((cls._scenes[key] / "scene.html").resolve().as_uri())
+            cls.page.evaluate("() => window.ready")
+        cls._current = key
+        cls.page.evaluate("t => window.seek(t)", t)
+        cls._count += 1
+        path = cls.tmp / f"frame-{cls._count:04d}.png"
+        cls.page.screenshot(path=str(path), omit_background=True)
+        return Image.open(path).convert("RGBA")
+
+    shot = render
+
+    def test_intro_transparent_at_start_and_logo_locked(self):
+        for lang in ("zh", "en"):
+            p = intro_params(lang, logo="svg")
+            self.assertEqual(self.render(p, 0.0).getchannel("A").getextrema()[1], 0, lang)
+            lock = self.render(p, p["marks"]["logo_lock"] + 0.3)
+            self.assertGreater(lock.crop((760, 440, 1160, 640)).getchannel("A").getextrema()[1], 200, lang)
+            self.assertEqual(lock.getpixel((20, 20))[3], 0, lang)
+
+    def test_logo_variants_reveal(self):
+        for variant in ("png", "text_only_svg", "none"):
+            img = self.render(intro_params("en", logo=variant), 1.6)
+            self.assertGreater(img.crop((460, 390, 1460, 690)).getchannel("A").getextrema()[1], 200, variant)
+
+    def test_seek_is_deterministic(self):
+        p = intro_params("en", logo="svg", hook="Pick the [right model].")
+        t = p["marks"]["hook_at"] + 0.25                      # 乱码进行中
+        a = self.shot(p, t)
+        self.shot(p, t + 2.0)
+        b = self.shot(p, t)
+        self.assertEqual(a.tobytes(), b.tobytes())
+
+    def test_card_renders_and_exits(self):
+        for lang, title in (("zh", "搜索"), ("en", "Search")):
+            p = card_params(lang, number=2, total=9, title=title)
+            self.assertGreater(self.render(p, 0.6).crop((0, 60, 1920, 180)).getchannel("A").getextrema()[1], 200, lang)
+            self.assertEqual(self.render(p, 1.2).getchannel("A").getextrema()[1], 0, lang)
+
+    def test_long_card_title_fits(self):
+        p = card_params("en", number=10, total=12, title="Compare every vendor side by side in one view")
+        box = self.render(p, 0.7).getchannel("A").getbbox()
+        self.assertGreaterEqual(box[0], 160)
+        self.assertLessEqual(box[2], 1760)
+
+    def test_outro_end_card_and_bookend(self):
+        for lang in ("zh", "en"):
+            title = "选型[不再纠结]。" if lang == "zh" else "Choose [with confidence]."
+            p = outro_params(lang, title=title, url="example.com")
+            self.assertGreater(self.render(p, 1.5).crop((360, 420, 1560, 520)).getchannel("A").getextrema()[1], 200, lang)
+            self.assertGreater(self.render(p, p["marks"]["logo_lock"] + 0.3).crop((660, 420, 1260, 580))
+                               .getchannel("A").getextrema()[1], 200, lang)
+
+
+if __name__ == "__main__":
+    unittest.main()

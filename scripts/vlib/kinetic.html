@@ -4,9 +4,58 @@
 <meta charset="utf-8">
 <!-- Kinetic motion graphics. Rendered on a transparent 1920x1080 page; Python inlines GSAP and
      injects window.STAGE, awaits window.ready, then calls window.seek(t) per frame and screenshots.
-     Every frame is a pure function of t so any frame can be rendered in any order. -->
+     Every frame is a pure function of t so any frame can be rendered in any order: the DOM and all
+     tweens are built once into one paused timeline and window.seek only sets tl.totalTime(t, true)
+     plus the deterministic derived(t) (scramble and URL typing). -->
 <style>
   html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: transparent; }
+  body { color: var(--fg); -webkit-font-smoothing: antialiased; text-rendering: geometricPrecision; }
+  .zh { font-family: "Noto Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", sans-serif; }
+  .en { font-family: Inter, "Segoe UI", sans-serif; }
+
+  /* Text: a line sits in a centred full-width wrap; each word/character in an overflow-hidden mask. */
+  .wrap { position: absolute; left: 0; top: 0; width: 1920px; white-space: nowrap; line-height: 0; text-align: center;
+          transform: translateY(-50%); }
+  .line { position: relative; display: inline-block; vertical-align: top; white-space: nowrap; line-height: 0; }
+  .line.plain { line-height: 1.2; }
+  .m { display: inline-block; vertical-align: top; overflow: hidden; line-height: 1.2; white-space: pre; }
+  .t { display: inline-block; white-space: pre; }
+  .hl { position: relative; display: inline-block; vertical-align: top; isolation: isolate; }
+  .hl .bar { position: absolute; left: -0.14em; right: -0.14em; top: 0.1em; bottom: 0.04em; z-index: -1;
+             background: var(--brand); border-radius: 0.1em; transform-origin: left center; transform: scaleX(0); }
+  .headline, .word { font-weight: 700; letter-spacing: -0.01em; color: var(--fg); }
+  .sub { font-weight: 500; color: var(--fg2); }
+  .url { font-weight: 600; color: var(--fg); letter-spacing: 0.01em; }
+  .rule { position: absolute; left: 0; right: 0; bottom: 0.04em; height: 3px; border-radius: 2px; background: var(--brand);
+          transform-origin: left center; transform: scaleX(0); }
+
+  /* Logo block: anchor at (960, cy), exit wrapper (opacity/y/blur), push wrapper (slow scale). */
+  .lg { position: absolute; width: 0; height: 0; }
+  .lg-exit, .lg-push { position: absolute; left: 0; top: 0; line-height: 0; }
+  .svgbox { position: absolute; inset: 0; }
+  .lg-wipe { position: absolute; inset: 0; --p: -10;
+             -webkit-mask-image: linear-gradient(90deg, #000 calc(var(--p) * 1% - 22%), transparent calc(var(--p) * 1%));
+             mask-image: linear-gradient(90deg, #000 calc(var(--p) * 1% - 22%), transparent calc(var(--p) * 1%)); }
+  .lg-drift, .bm-img { position: absolute; inset: 0; }
+  .bm-img { background-size: 100% 100%; background-repeat: no-repeat; -webkit-mask-size: 100% 100%; -webkit-mask-repeat: no-repeat; }
+
+  /* Outro bookend extras. */
+  .ring { position: absolute; left: 50%; box-sizing: border-box; border-radius: 50%; border: 3px solid var(--brand);
+          opacity: 0; transform: translate(-50%, -50%); }
+  .legal { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); width: 1500px; text-align: center;
+           font-size: 14px; line-height: 1.4; color: var(--fg2); opacity: 0; }
+
+  /* Chapter card: number / total + title on one row centred at y = 118. */
+  .card { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+  .card-row { position: absolute; left: 50%; top: 118px; display: flex; align-items: center; white-space: nowrap;
+              line-height: 0; transform: translate(-50%, -50%); }
+  .num { font-family: Inter, "Segoe UI", sans-serif; font-weight: 700; font-size: 64px; color: var(--brand);
+         font-variant-numeric: tabular-nums; line-height: 0; white-space: pre; }
+  .total { font-family: Inter, "Segoe UI", sans-serif; font-weight: 600; font-size: 30px; color: var(--fg2);
+           line-height: 0; white-space: pre; }
+  .card-title { position: relative; margin-left: 28px; font-weight: 600; font-size: 56px; color: var(--fg);
+                line-height: 0; white-space: nowrap; }
+  .card-title .rule { height: 4px; bottom: 0.01em; }
 </style>
 <script>/*__GSAP__*/</script>
 <script>/*__STAGE__*/</script>
@@ -15,6 +64,12 @@
 <script>
 (() => {
   const S = window.STAGE;
+  const C = S.colors;
+  const M = S.marks || {};
+  const ZH = S.lang === "zh";
+  const FPS = S.fps || 30;
+  const SCRAMBLE_DUR = 0.5;   // hook scramble decode, seconds
+  const TYPE_CPS = 28;        // outro URL typing speed, characters per second
 
   // Inter ships with the repository; STAGE.fonts holds the local file URIs for the two weights.
   const fonts = document.createElement("style");
@@ -22,14 +77,384 @@
     `@font-face { font-family: "Inter"; font-weight: 600; font-style: normal; src: url("${S.fonts.en}") format("truetype"); }\n` +
     `@font-face { font-family: "Inter"; font-weight: 700; font-style: normal; src: url("${S.fonts.en_bold}") format("truetype"); }`;
   document.head.appendChild(fonts);
+  document.body.className = ZH ? "zh" : "en";
+  for (const [k, v] of Object.entries(C)) document.documentElement.style.setProperty(`--${k}`, v);
 
-  // Skeleton only: Task 6 replaces this with the paused GSAP master timeline
-  // (window.seek = t => tl.totalTime(t, true)).
+  // ---- GSAP setup --------------------------------------------------------------------------
+  gsap.registerPlugin(CustomEase, DrawSVGPlugin);
+  gsap.ticker.lagSmoothing(0);
+  gsap.globalTimeline.pause();
+  // 2D transforms only: translate3d promotes moving text to compositor layers whose cached rasters
+  // differ between seek orders, which would make frame pixels depend on the visit history.
+  gsap.defaults({ force3D: false });
+  // The kinetic curve set (mirrors vlib/motion.py).
+  CustomEase.create("kin.out", "0.16,1,0.3,1");
+  CustomEase.create("kin.soft", "0.22,1,0.36,1");
+  CustomEase.create("kin.inOut", "0.87,0,0.13,1");
+  CustomEase.create("kin.in", "0.7,0,0.84,0");
+  CustomEase.create("kin.back", "0.34,1.36,0.64,1");
+
+  // ---- builders ----------------------------------------------------------------------------
+  const el = (tag, cls, parent) => { const e = document.createElement(tag); if (cls) e.className = cls; (parent || document.body).appendChild(e); return e; };
+
+  function segments(text) {          // "[keyword]" markup -> [{text, hl}]
+    const out = []; let buf = "", hl = false;
+    for (const ch of text || "") {
+      if (ch === "[" || ch === "]") { if (buf) out.push({ text: buf, hl }); buf = ""; hl = ch === "["; }
+      else buf += ch;
+    }
+    if (buf) out.push({ text: buf, hl });
+    return out;
+  }
+
+  // Latin words stay whole, CJK characters animate one by one, spaces are kept as their own tokens.
+  const TOKEN = /[A-Za-z0-9][A-Za-z0-9'’+.\-]*|\s+|./gu;
+
+  // Deterministic scramble: fixed integer mixing of (char index, frame), never Math.random.
+  const POOL = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+  function hash(i, f) {
+    let h = Math.imul(i + 1, 0x9E3779B1) ^ Math.imul(f + 1, 0x85EBCA6B);
+    h = Math.imul(h ^ (h >>> 15), 0x2C1B3C6D);
+    h ^= h >>> 12;
+    h = Math.imul(h, 0x297A2D39);
+    h ^= h >>> 15;
+    return h >>> 0;
+  }
+
+  // Masked tokens: each word/CJK character sits in an overflow-hidden mask (.m) around a movable .t.
+  // Highlight segments wrap their tokens in one .hl with a .bar behind them. With `scramble`, the
+  // latin letters and digits of highlighted tokens are split into per-character spans (.c).
+  function tokens(text, parent, scramble) {
+    const out = { toks: [], bars: [], chars: [], hlToks: [] };
+    for (const seg of segments(text)) {
+      const host = seg.hl ? el("span", "hl", parent) : parent;
+      if (seg.hl) out.bars.push(el("span", "bar", host));
+      for (const piece of seg.text.match(TOKEN) || []) {
+        const m = el("span", "m", host);
+        const t = el("span", "t", m);
+        if (/^\s+$/.test(piece)) { t.textContent = piece; continue; }
+        const tok = { m, t, host };
+        out.toks.push(tok);
+        if (seg.hl) out.hlToks.push(tok);
+        if (scramble && seg.hl) {
+          for (const ch of piece) {
+            if (/[A-Za-z0-9]/.test(ch)) { const c = el("span", "c", t); c.textContent = ch; out.chars.push({ el: c, ch }); }
+            else t.appendChild(document.createTextNode(ch));
+          }
+        } else t.textContent = piece;
+      }
+    }
+    return out;
+  }
+
+  // Shrink the font in 2 px steps until the line fits maxW (or reaches `min`).
+  function fitWidth(line, maxW, min) {
+    let size = parseFloat(line.style.fontSize);
+    while (line.offsetWidth > maxW && size > min) { size -= 2; line.style.fontSize = `${size}px`; }
+    return size;
+  }
+
+  function maskedLineIn(text, cls, size, maxW, min, parent, scramble) {
+    const line = el("div", `line ${cls}`, parent);
+    line.style.fontSize = `${size}px`;
+    const tk = tokens(text, line, scramble);
+    fitWidth(line, maxW, min);
+    return Object.assign({ line }, tk);
+  }
+
+  // Centred masked line with its vertical centre at cy.
+  function maskedLine(text, cls, size, maxW, min, cy, parent, scramble) {
+    const wrap = el("div", "wrap", parent);
+    wrap.style.top = `${cy}px`;
+    const h = maskedLineIn(text, cls, size, maxW, min, wrap, scramble);
+    h.wrap = wrap;
+    return h;
+  }
+
+  // Plain (unmasked) centred line that fades in as a whole.
+  function plainLine(text, cls, size, maxW, min, cy, parent) {
+    const wrap = el("div", "wrap", parent);
+    wrap.style.top = `${cy}px`;
+    const line = el("div", `line plain ${cls}`, wrap);
+    line.style.fontSize = `${size}px`;
+    line.textContent = text;
+    fitWidth(line, maxW, min);
+    return { wrap, line };
+  }
+
+  // URL line typed character by character in derived(t): every character is its own span, plus a
+  // brand underline that scales with the typing.
+  function typedLine(text, cls, size, maxW, min, cy, parent) {
+    const wrap = el("div", "wrap", parent);
+    wrap.style.top = `${cy}px`;
+    const line = el("div", `line plain ${cls}`, wrap);
+    line.style.fontSize = `${size}px`;
+    const chars = [];
+    for (const ch of Array.from(text)) {
+      const c = el("span", "c", line);
+      c.textContent = ch;
+      c.style.opacity = "0";
+      chars.push(c);
+    }
+    const rule = el("div", "rule", line);
+    fitWidth(line, maxW, min);
+    return { wrap, line, rule, chars };
+  }
+
+  // ---- shared motion -----------------------------------------------------------------------
+  // Tokens rise out of their masks (yPercent 110 -> 0).
+  function rise(tl, toks, at, stagger, dur) {
+    toks.forEach((tk, i) => {
+      tl.fromTo(tk.t, { yPercent: 110 }, { yPercent: 0, duration: dur, ease: "kin.out" }, at + i * stagger);
+    });
+  }
+
+  // Hero headline stagger: zh 0.04 / en 0.06 scaled down for long lines.
+  const heroStagger = (n) => (ZH ? 0.04 : 0.06) * Math.min(1, 14 / Math.max(n, 1));
+
+  // Eased progress at which a curve first reaches c (the bar's leading edge passing a token).
+  function crossing(ease, c) {
+    let lo = 0, hi = 1;
+    for (let i = 0; i < 24; i++) { const mid = (lo + hi) / 2; if (ease(mid) < c) lo = mid; else hi = mid; }
+    return hi;
+  }
+
+  // Highlight bar draws in behind the marked words; each word flips to --hltext as the leading edge passes it.
+  function highlight(tl, h, at, dur) {
+    h.bars.forEach((bar) => tl.fromTo(bar, { scaleX: 0 }, { scaleX: 1, duration: dur, ease: "kin.inOut" }, at));
+    if (!h.hlToks.length) return;
+    const ease = gsap.parseEase("kin.inOut");
+    h.hlToks.forEach((tk) => {
+      const width = tk.host.offsetWidth || 1;
+      const centre = (tk.m.offsetLeft + tk.m.offsetWidth / 2) / width;
+      tl.set(tk.t, { color: C.hltext }, at + crossing(ease, Math.max(0, Math.min(1, centre))) * dur);
+    });
+  }
+
+  function rgb(hex) {
+    let h = hex.replace("#", "");
+    if (h.length === 3) h = h.replace(/./g, "$&$&");
+    const n = parseInt(h, 16);
+    return `rgb(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255})`;
+  }
+
+  // ---- logo --------------------------------------------------------------------------------
+  // Inline SVG: shapes draw on as 2 px --fg outlines, then hand over to the artwork at lock
+  // (fills fade to their original opacity; shapes that own a stroke get that stroke back, the
+  // rest fade the outline out). <text> is wiped in with a clip-path and a blur settle.
+  function svgReveal(tl, host, start, lock) {
+    const box = el("div", "svgbox", host);
+    box.innerHTML = S.logo_svg;
+    const svg = box.querySelector("svg");
+    if (!svg) return;
+    svg.removeAttribute("width"); svg.removeAttribute("height");
+    svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
+    Object.assign(svg.style, { width: "100%", height: "100%", display: "block" });
+    const fg = C.fg, fgRgb = rgb(fg);
+    const texts = Array.from(svg.querySelectorAll("text"));
+    if (S.logo_tint) texts.forEach((tx) => { tx.style.fill = fg; });
+    const shapes = Array.from(svg.querySelectorAll("path, rect, circle, ellipse, line, polyline, polygon"))
+      .filter((sh) => !sh.closest("defs, clipPath, mask, pattern, symbol, marker"));
+    // Read the original paint before the draw phase overrides it.
+    const orig = shapes.map((sh) => {
+      const cs = getComputedStyle(sh);
+      const fo = parseFloat(cs.fillOpacity), so = parseFloat(cs.strokeOpacity);
+      const hasFill = cs.fill !== "none" && fo > 0, hasStroke = cs.stroke !== "none" && so > 0;
+      return { sh, fill: hasFill ? (S.logo_tint ? fgRgb : cs.fill) : null, fillOpacity: fo,
+               stroke: hasStroke ? (S.logo_tint ? fgRgb : cs.stroke) : null, strokeOpacity: so,
+               strokeWidth: parseFloat(cs.strokeWidth) || 0 };
+    });
+    const drawAt = start + 0.15, drawDur = Math.max(0.01, lock - 0.25 - drawAt);
+    const settleAt = lock - 0.45, settleDur = Math.max(0.01, lock - settleAt);
+    for (const o of orig) {
+      const sh = o.sh;
+      sh.style.fill = o.fill || "none";
+      sh.style.fillOpacity = "0";
+      sh.style.stroke = fg;
+      sh.style.strokeWidth = "2px";
+      sh.style.strokeOpacity = "1";
+      sh.style.vectorEffect = "non-scaling-stroke";
+      tl.fromTo(sh, { drawSVG: "0%" }, { drawSVG: "100%", duration: drawDur, ease: "kin.inOut" }, drawAt);
+      if (o.fill) tl.fromTo(sh, { fillOpacity: 0 }, { fillOpacity: o.fillOpacity, duration: settleDur, ease: "kin.out" }, settleAt);
+      if (o.stroke) {
+        if (o.strokeOpacity < 1) tl.fromTo(sh, { strokeOpacity: 1 }, { strokeOpacity: o.strokeOpacity, duration: settleDur, ease: "kin.out" }, settleAt);
+        if (Math.abs(o.strokeWidth - 2) > 0.01) tl.fromTo(sh, { strokeWidth: 2 }, { strokeWidth: o.strokeWidth, duration: settleDur, ease: "kin.out" }, settleAt);
+        if (o.stroke.replace(/\s+/g, "").toLowerCase() !== fgRgb) tl.fromTo(sh, { stroke: fg }, { stroke: o.stroke, duration: settleDur, ease: "kin.out" }, settleAt);
+      } else {
+        tl.fromTo(sh, { strokeOpacity: 1 }, { strokeOpacity: 0, duration: settleDur, ease: "kin.out" }, settleAt);
+      }
+    }
+    const textAt = start + 0.35, textDur = Math.max(0.01, lock - textAt);
+    texts.forEach((tx) => {
+      tl.fromTo(tx, { clipPath: "inset(0 100% 0 0)", filter: "blur(8px)" },
+        { clipPath: "inset(0 0% 0 0)", filter: "blur(0px)", duration: textDur, ease: "kin.out" }, textAt);
+    });
+  }
+
+  // Bitmap logo: stage.html's poseLogo wipe (soft left-to-right mask sweep, blur and drift settle).
+  function bitmapReveal(tl, host, start, lock) {
+    const wipe = el("div", "lg-wipe", host);
+    const drift = el("div", "lg-drift", wipe);
+    const img = el("div", "bm-img", drift);
+    if (S.logo_tint) {
+      img.style.webkitMaskImage = `url("${S.logo}")`;
+      img.style.background = "var(--fg)";
+    } else {
+      img.style.backgroundImage = `url("${S.logo}")`;
+    }
+    const at = start + 0.15, dur = Math.max(0.01, lock - at);
+    tl.fromTo(wipe, { "--p": -10, filter: "blur(8px)" }, { "--p": 120, filter: "blur(0px)", duration: dur, ease: "kin.out" }, at);
+    tl.fromTo(drift, { x: -30 }, { x: 0, duration: dur, ease: "kin.out" }, at);
+  }
+
+  // One logo block anchored at (960, cy). Reveal runs start -> lock; with exitAt the logo slowly
+  // pushes out (1.0 -> 1.03) once locked and then leaves (opacity -> 0, y -30, blur 12).
+  function buildLogo(tl, opts) {
+    const { cy, heightCap, widthCap, start, lock, exitAt } = opts;
+    const anchor = el("div", "lg");
+    anchor.style.left = "960px"; anchor.style.top = `${cy}px`;
+    const exit = el("div", "lg-exit", anchor);
+    const push = el("div", "lg-push", exit);
+    const box = { w: 0, h: 0 };
+    const size = (w, h) => {
+      box.w = w; box.h = h;
+      Object.assign(exit.style, { left: `${-w / 2}px`, top: `${-h / 2}px`, width: `${w}px`, height: `${h}px` });
+      Object.assign(push.style, { width: `${w}px`, height: `${h}px` });
+    };
+    const aspect = S.logo_aspect || 1;
+    const fit = () => { const h = Math.min(heightCap, widthCap / aspect); return [h * aspect, h]; };
+    if (S.logo_svg) { size(...fit()); svgReveal(tl, push, start, lock); }
+    else if (S.logo) { size(...fit()); bitmapReveal(tl, push, start, lock); }
+    else if (S.brand_name) {
+      // No logo: the brand name is the wordmark, its tokens rising out of masks.
+      const w = maskedLineIn(S.brand_name, "word", 96, Math.min(widthCap, 1200), 40, push, false);
+      size(w.line.offsetWidth, w.line.offsetHeight);
+      rise(tl, w.toks, start + 0.15, heroStagger(w.toks.length), 0.7);
+    }
+    if (exitAt != null) {
+      tl.fromTo(push, { scale: 1 }, { scale: 1.03, duration: Math.max(0.05, exitAt - lock), ease: "kin.soft" }, lock);
+      tl.fromTo(exit, { opacity: 1, y: 0, filter: "blur(0px)" },
+        { opacity: 0, y: -30, filter: "blur(12px)", duration: 0.45, ease: "kin.in" }, exitAt);
+    }
+    return box;
+  }
+
+  // ---- scenes ------------------------------------------------------------------------------
+  function build() {
+    const tl = gsap.timeline({ paused: true });
+    let scramble = [], scrambleAt = 0;
+    let typed = [], typedAt = 0;
+
+    if (S.mode === "card") {
+      const D = S.duration;
+      const card = el("div", "card");
+      const row = el("div", "card-row", card);
+      const num = el("span", "num", row);
+      const digits = [];
+      for (const d of String(S.number).padStart(2, "0")) {
+        const m = el("span", "m", num), t = el("span", "t", m);
+        t.textContent = d; digits.push(t);
+      }
+      const total = el("span", "total", row);
+      const tt = el("span", "t", el("span", "m", total));
+      tt.textContent = ` / ${String(S.total).padStart(2, "0")}`;
+      const title = el("div", "card-title", row);
+      title.style.fontSize = "56px";
+      const tk = tokens(S.title || "", title, false);
+      const rule = el("div", "rule", title);
+      // The whole row must fit 1560 px: shrink the title first, then the number.
+      let size = 56;
+      while (row.offsetWidth > 1560 && size > 40) { size -= 2; title.style.fontSize = `${size}px`; }
+      let nsize = 64;
+      while (row.offsetWidth > 1560 && nsize > 40) { nsize -= 2; num.style.fontSize = `${nsize}px`; }
+
+      digits.forEach((t, i) => tl.fromTo(t, { yPercent: 100 }, { yPercent: 0, duration: 0.45, ease: "kin.out" }, i * 0.06));
+      tl.fromTo(tt, { yPercent: 110 }, { yPercent: 0, duration: 0.45, ease: "kin.out" }, 0.08);
+      rise(tl, tk.toks, 0.08, ZH ? 0.03 : 0.05, 0.55);
+      tl.fromTo(rule, { scaleX: 0 }, { scaleX: 1, duration: 0.5, ease: "kin.inOut" }, 0.25);
+      if (tk.bars.length) highlight(tl, tk, 0.25, 0.5);
+      tl.fromTo(card, { opacity: 1, y: 0 }, { opacity: 0, y: -24, duration: 0.35, ease: "kin.in" }, D - 0.35);
+    } else if (S.mode === "intro") {
+      const lock = M.logo_lock, hookAt = M.hook_at, riseAt = M.rise_at;
+      const hook = S.hook ? maskedLine(S.hook, "headline", ZH ? 104 : 96, 1560, 40, 520, document.body, true) : null;
+      buildLogo(tl, { cy: 540, heightCap: 170, widthCap: 880, start: 0, lock, exitAt: hook ? hookAt - 0.5 : riseAt });
+      if (hook) {
+        rise(tl, hook.toks, hookAt, heroStagger(hook.toks.length), 0.7);
+        highlight(tl, hook, M.highlight_at, 0.5);
+        tl.fromTo(hook.line, { y: 0, opacity: 1, filter: "blur(0px)" },
+          { y: -40, opacity: 0, filter: "blur(10px)", duration: 0.6, ease: "kin.in" }, riseAt);
+        scramble = hook.chars; scrambleAt = hookAt;
+      }
+    } else {
+      // outro: end card (title, subtitle, typed URL), then the logo bookend with ripples and legal line.
+      const card = el("div", "card");
+      const hasSub = !!S.subtitle, hasUrl = !!S.url;
+      const title = S.title ? maskedLine(S.title, "headline", ZH ? 88 : 84, 1560, 40, hasSub ? 470 : 500, card, false) : null;
+      const sub = hasSub ? plainLine(S.subtitle, "sub", 34, 1400, 40, 560, card) : null;
+      const url = hasUrl ? typedLine(S.url, "url", 34, 1200, 40, hasSub ? 650 : 610, card) : null;
+      if (title) {
+        const st = heroStagger(title.toks.length);
+        rise(tl, title.toks, 0.2, st, 0.7);
+        highlight(tl, title, 0.2 + Math.max(0, title.toks.length - 1) * st + 0.3, 0.5);
+      }
+      if (sub) tl.fromTo(sub.line, { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.6, ease: "kin.out" }, 0.7);
+      if (url) {
+        tl.fromTo(url.rule, { scaleX: 0 }, { scaleX: 1, duration: Math.max(0.01, url.chars.length / TYPE_CPS), ease: "none" }, 1.0);
+        typed = url.chars; typedAt = 1.0;
+      }
+      tl.fromTo(card, { opacity: 1, y: 0 }, { opacity: 0, y: -24, duration: 0.45, ease: "kin.in" }, M.logo_at - 0.45);
+      const logoY = hasUrl ? 500 : 540;
+      const lg = buildLogo(tl, { cy: logoY, heightCap: 128, widthCap: 640, start: M.logo_at, lock: M.logo_lock, exitAt: null });
+      for (let i = 0; i < 2; i++) {
+        const ring = el("div", "ring");
+        ring.style.top = `${logoY}px`;
+        const d0 = lg.w * 0.55, at = M.logo_lock - 0.05 + i * 0.25;
+        tl.fromTo(ring, { width: d0, height: d0 }, { width: d0 + 1500, height: d0 + 1500, duration: 1.5, ease: "kin.out" }, at);
+        tl.fromTo(ring, { opacity: 0 }, { keyframes: [{ opacity: 0.55, duration: 0.06 }, { opacity: 0, duration: 1.44, ease: "none" }] }, at);
+      }
+      if (hasUrl) {
+        const url2 = plainLine(S.url, "url", 30, 1200, 40, logoY + lg.h / 2 + 70, document.body);
+        const rule2 = el("div", "rule", url2.line);
+        tl.fromTo(url2.line, { opacity: 0 }, { opacity: 1, duration: 0.5, ease: "kin.out" }, M.logo_lock - 0.1);
+        tl.fromTo(rule2, { scaleX: 0 }, { scaleX: 1, duration: 0.6, ease: "kin.inOut" }, M.logo_lock + 0.1);
+      }
+      if (S.legal) {
+        const legal = el("div", "legal");
+        legal.textContent = S.legal;
+        tl.fromTo(legal, { opacity: 0 }, { opacity: 0.75, duration: 0.6, ease: "kin.out" }, M.logo_at + 0.3);
+      }
+    }
+
+    // Scramble and typing are recomputed from t on every seek: they never ride the timeline.
+    const derived = (t) => {
+      if (scramble.length) {
+        const f = Math.floor((t * FPS) / 2), n = scramble.length;
+        const p = Math.max(0, Math.min(1, (t - scrambleAt) / SCRAMBLE_DUR));
+        for (let i = 0; i < n; i++) {
+          const c = scramble[i];
+          const ch = p >= 1 || i < p * n ? c.ch : POOL[hash(i, f) % POOL.length];
+          if (c.el.textContent !== ch) c.el.textContent = ch;
+        }
+      }
+      if (typed.length) {
+        const n = t < typedAt ? 0 : Math.min(typed.length, Math.floor((t - typedAt) * TYPE_CPS + 1e-6) + 1);
+        for (let i = 0; i < typed.length; i++) {
+          const o = i < n ? "1" : "0";
+          if (typed[i].style.opacity !== o) typed[i].style.opacity = o;
+        }
+      }
+    };
+    window.seek = (t) => { tl.totalTime(t, true); derived(t); };
+    window.seek(0);
+  }
+
   window.seek = () => {};
-
   window.ready = (async () => {
     await document.fonts.ready;
     await Promise.all([document.fonts.load("600 40px Inter"), document.fonts.load("700 40px Inter")]);
+    if (S.logo) { const im = new Image(); im.src = S.logo; await im.decode(); }
+    build();
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   })();
 })();
 </script>
