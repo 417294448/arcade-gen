@@ -8,9 +8,15 @@ import subprocess
 import sys
 from pathlib import Path
 
-from vlib.config import STYLES, cache_dir, load_config, style_of, target_lufs
+from vlib.budget import max_bytes, output_fps
+from vlib.config import STYLES, apply_style, cache_dir, load_config, style_of, target_lufs
+from vlib.timeline import max_transition_gap
 
-FPS = 30.0
+
+def format_ok(video: dict | None, audio, fps: float, expected_fps: int) -> bool:
+    """1920x1080, the style's expected frame rate and a present audio stream."""
+    return bool(video) and (video.get("width"), video.get("height")) == (1920, 1080) \
+        and abs(fps - expected_fps) < 0.05 and audio is not None
 
 
 def run(cmd):
@@ -95,8 +101,9 @@ def check(mp4, project=None, lang=None, style=None):
     style = style or next((s for s in STYLES if mp4.stem.endswith(f"-{s}-{lang}")), None)
     if style:
         config["style"] = style
+    config = apply_style(config)
     qa = config.get("qa") or {}
-    max_bytes = int(float(qa.get("max_mb", 10)) * 1024 * 1024)
+    limit = max_bytes(config)
     min_similarity = float(qa.get("min_similarity", 0.85))
     cache = cache_dir(project, lang, style_of(config))
     tl = json.loads((cache / "timeline.json").read_text(encoding="utf-8"))
@@ -108,10 +115,11 @@ def check(mp4, project=None, lang=None, style=None):
         print(f"[{'PASS' if ok else 'FAIL'}] {label}: {detail}")
 
     video, audio, fps, duration, size = probe(mp4)
-    ok = bool(video) and (video.get("width"), video.get("height")) == (1920, 1080) \
-        and abs(fps - FPS) < 0.05 and audio is not None
-    report(ok, "format", f"{video.get('width')}x{video.get('height')} @ {fps:.2f} fps, audio={'yes' if audio else 'no'}, {duration:.2f}s")
-    report(size <= max_bytes, "size", f"{size / 1e6:.2f} MB (limit {max_bytes / 1e6:.0f} MB)")
+    v = video or {}
+    expected_fps = output_fps(config, tl["total"])
+    report(format_ok(video, audio, fps, expected_fps), "format",
+           f"{v.get('width')}x{v.get('height')} @ {fps:.2f} fps (expected {expected_fps}), audio={'yes' if audio else 'no'}, {duration:.2f}s")
+    report(size <= limit, "size", f"{size / 1e6:.2f} MB (limit {limit / 1e6:.0f} MB)")
 
     lufs, peak = loudness(mp4)
     goal = target_lufs(config)
@@ -120,10 +128,11 @@ def check(mp4, project=None, lang=None, style=None):
 
     lines = tl["lines"]
     gaps = silences(mp4)
+    max_gap = max_transition_gap(style_of(config))
     bad = []
     for s, e in gaps:
         inside = sum(overlap(s, e, l["start"] - 0.1, l["end"] + 0.05) for l in lines)
-        if inside > 0.9 or (inside <= 0.05 and e - s > 1.2):
+        if inside > 0.9 or (inside <= 0.05 and e - s > max_gap):
             bad.append((round(s, 2), round(e, 2), round(inside, 2)))
     report(not bad, "silence", f"{len(gaps)} silence(s) >= 0.9 s detected, {len(bad)} too long {bad}")
 

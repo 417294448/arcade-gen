@@ -8,8 +8,9 @@ the measured capture rate. A project directory supplies storyboard.json, project
 the source page; intermediates live in <project>/.vproduce/cache/<lang>/ (classic style) or
 <project>/.vproduce/cache/cinematic/<lang>/ and the renders go to <project>/out/. Only the Chinese
 version is built unless the user asks for English (--lang en) or both (--lang all). --style (or
-project.json "style") picks the effect style: classic (default) or cinematic; an explicitly chosen
-style is added to the output names (<slug>-<style>-<lang>.mp4).
+project.json "style") picks the effect style: classic (default), cinematic or kinetic; an explicitly
+chosen style is added to the output names (<slug>-<style>-<lang>.mp4). --fps overrides the output
+frame rate (30, 60 or auto, default from project.json / the style).
 """
 import argparse
 import hashlib
@@ -101,6 +102,11 @@ def parse_slow(value):
     if value in (None, "auto"):
         return None
     return float(value)
+
+
+def parse_fps(value):
+    """--fps accepts 30, 60 or 'auto'."""
+    return "auto" if value == "auto" else int(value)
 
 
 def normalize_page_override(value):
@@ -248,7 +254,9 @@ def main():
     ap.add_argument("--url", "--page", dest="url", default=None,
                     help="page URL (http/https/file) or local HTML path; overrides project.json page")
     ap.add_argument("--style", choices=STYLES, default=None,
-                    help="effect style: classic (default) or cinematic; overrides project.json style")
+                    help="effect style: classic (default), cinematic or kinetic; overrides project.json style")
+    ap.add_argument("--fps", type=parse_fps, choices=(30, 60, "auto"), default=None,
+                    help="output frame rate: 30, 60 or auto (default: project.json / the style)")
     ap.add_argument("--lang", choices=("zh", "en", "all"), default="zh",
                     help="narration language: zh (default), en, or all")
     ap.add_argument("--from", dest="start", choices=STAGES, default="voice")
@@ -270,6 +278,9 @@ def main():
     page_value = page_override or config["page"]
     if args.style:
         config["style"] = args.style
+    if args.fps is not None:
+        # Written into the styles block so it wins over the style's forced fps in apply_style.
+        config.setdefault("styles", {}).setdefault(style_of(config), {}).setdefault("video", {})["fps"] = args.fps
     config = apply_style(config)
 
     logo = config.get("logo")

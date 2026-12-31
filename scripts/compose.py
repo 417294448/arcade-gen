@@ -11,8 +11,9 @@ import subprocess
 import time
 from pathlib import Path
 
-from vlib.budget import AUDIO_KBPS, MAX_VIDEO_KBPS, MIN_VIDEO_KBPS, SIZE_HEADROOM, video_kbps
-from vlib.config import STYLES, load_config, resolve, style_of
+from vlib.budget import (AUDIO_KBPS, MAX_VIDEO_KBPS, MIN_VIDEO_KBPS, SIZE_HEADROOM, max_bytes, output_fps,
+                         video_kbps)
+from vlib.config import BOOKEND_STYLES, STYLES, apply_style, load_config, resolve, style_of
 from vlib.render import OUT_H, OUT_W, Renderer, render_logo
 from vlib.srt import write_srt
 from vlib.stage import ensure_stage, pick_logo
@@ -23,18 +24,38 @@ FIT_RETRIES = 3
 FRAME_BYTES = OUT_W * OUT_H * 3
 CHUNK = 6
 
+COLOR_TAGS = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
+CLASSIC_X264 = ["-preset", "slow"]
+KINETIC_X264 = ["-preset", "slower"]    # initial values, calibrated in Task 10
+
 _WORKER = None
+_WORKER_FPS = FPS
 
 
-def _init_worker(lang, cache, config, logo, stage, tl, frames, actions):
-    global _WORKER
-    _WORKER = Renderer(tl, frames, actions, lang, cache, logo=logo, stage=stage, config=config)
+def master_args(config):
+    """Master-encode args: kinetic converts the RGB frames to BT.709 limited-range YUV and tags them."""
+    if style_of(config) == "kinetic":
+        return ["-vf", "scale=out_color_matrix=bt709:out_range=tv", *COLOR_TAGS]
+    return []
+
+
+def x264_args(config):
+    """Delivery-encode args: kinetic uses a slower preset and tags the stream BT.709."""
+    if style_of(config) == "kinetic":
+        return KINETIC_X264 + COLOR_TAGS
+    return CLASSIC_X264
+
+
+def _init_worker(lang, cache, config, logo, stage, tl, frames, actions, fps):
+    global _WORKER, _WORKER_FPS
+    _WORKER_FPS = fps
+    _WORKER = Renderer(tl, frames, actions, lang, cache, logo=logo, stage=stage, config=config, fps=fps)
 
 
 def _render_chunk(bounds):
     start, end = bounds
     renderer = _WORKER
-    return b"".join(renderer.frame(n / FPS).tobytes() for n in range(start, end))
+    return b"".join(renderer.frame(n / _WORKER_FPS).tobytes() for n in range(start, end))
 
 
 def _worker_count(config, count):
@@ -79,36 +100,39 @@ def ensure_logo(project, config, cache_root):
 
 
 def encode(lang, cache, master, project, config):
-    """Render every frame into a near-lossless, video-only master MP4."""
+    """Render every frame into a near-lossless, video-only master MP4; returns (timeline, fps)."""
     cache = Path(cache)
     tl = json.loads((cache / "timeline.json").read_text(encoding="utf-8"))
     frames = json.loads((cache / "frames.json").read_text(encoding="utf-8"))
     actions = json.loads((cache / "actions.json").read_text(encoding="utf-8"))
-    if style_of(config) == "cinematic":
-        logo, stage = None, ensure_stage(tl, config, project, lang, cache)
+    fps = output_fps(config, tl["total"])
+    if style_of(config) in BOOKEND_STYLES:
+        logo = None
+        stage = ensure_stage(tl, config, project, lang, cache, fps=fps) if tl.get("stage") else None
     else:
         png = ensure_logo(project, config, cache.parent)
         logo, stage = (str(png) if png else None), None
-    count = round(tl["total"] * FPS)
+    count = round(tl["total"] * fps)
     workers = _worker_count(config, count)
     cmd = ["ffmpeg", "-v", "error", "-y",
-           "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{OUT_W}x{OUT_H}", "-r", str(FPS), "-i", "-",
-           "-c:v", "libx264", "-preset", "veryfast", "-crf", str(MASTER_CRF), "-pix_fmt", "yuv420p", str(master)]
+           "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{OUT_W}x{OUT_H}", "-r", str(fps), "-i", "-",
+           "-c:v", "libx264", "-preset", "veryfast", "-crf", str(MASTER_CRF), "-pix_fmt", "yuv420p",
+           *master_args(config), str(master)]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
     t0 = time.time()
     written = 0
     next_report = 0
     try:
         if workers <= 1:
-            renderer = Renderer(tl, frames, actions, lang, cache, logo=logo, stage=stage, config=config)
+            renderer = Renderer(tl, frames, actions, lang, cache, logo=logo, stage=stage, config=config, fps=fps)
             for n in range(count):
-                proc.stdin.write(renderer.frame(n / FPS).tobytes())
+                proc.stdin.write(renderer.frame(n / fps).tobytes())
                 if n % 300 == 0:
                     print(f"  [{lang}] frame {n}/{count} ({time.time() - t0:.0f}s)", flush=True)
         else:
             ranges = [(a, min(a + CHUNK, count)) for a in range(0, count, CHUNK)]
             ctx = mp.get_context("spawn")
-            initargs = (lang, str(cache), config, logo, stage, tl, frames, actions)
+            initargs = (lang, str(cache), config, logo, stage, tl, frames, actions, fps)
             with ctx.Pool(processes=workers, initializer=_init_worker, initargs=initargs) as pool:
                 for buf in pool.imap(_render_chunk, ranges, chunksize=1):
                     proc.stdin.write(buf)
@@ -120,12 +144,12 @@ def encode(lang, cache, master, project, config):
         proc.stdin.close()
     if proc.wait() != 0:
         raise RuntimeError(f"ffmpeg failed with exit code {proc.returncode}")
-    return tl
+    return tl, fps
 
 
-def two_pass(master, mix, out_mp4, kbps, passlog):
-    """Two-pass x264 (preset slow) at a target bitrate, muxed with the AAC narration mix."""
-    rate = ["-c:v", "libx264", "-preset", "slow", "-b:v", f"{kbps}k", "-maxrate", f"{kbps * 2}k",
+def two_pass(master, mix, out_mp4, kbps, passlog, x264=CLASSIC_X264):
+    """Two-pass x264 at a target bitrate, muxed with the AAC narration mix."""
+    rate = ["-c:v", "libx264", *x264, "-b:v", f"{kbps}k", "-maxrate", f"{kbps * 2}k",
             "-bufsize", f"{kbps * 4}k", "-pix_fmt", "yuv420p", "-profile:v", "high", "-passlogfile", str(passlog)]
     # -nostdin: ffmpeg otherwise polls stdin for keystrokes and can stall under a background shell
     subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(master), *rate, "-pass", "1", "-an",
@@ -146,24 +170,24 @@ def project_of(cache):
 def compose(lang, cache, out_mp4, out_srt, project=None, config=None):
     cache, out_mp4 = Path(cache), Path(out_mp4)
     project = Path(project).resolve() if project else project_of(cache)
-    config = config if config is not None else load_config(project)
-    max_bytes = int(float((config.get("qa") or {}).get("max_mb", 10)) * 1024 * 1024)
+    config = apply_style(config if config is not None else load_config(project))
+    budget = max_bytes(config)
     mix = cache / "audio" / "mix.wav"
     if not mix.exists():
         raise FileNotFoundError(f"missing mix: {mix} (run the sound stage first)")
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
     master = cache / "master.mp4"
-    tl = encode(lang, cache, master, project, config)
+    tl, _ = encode(lang, cache, master, project, config)
     write_srt(tl["lines"], lang, out_srt)
-    kbps = video_kbps(max_bytes, tl["total"])
+    kbps = video_kbps(budget, tl["total"])
     for attempt in range(FIT_RETRIES + 1):
         print(f"  [{lang}] two-pass encode at {kbps} kbps video + {AUDIO_KBPS} kbps audio", flush=True)
-        two_pass(master, mix, out_mp4, kbps, cache / "x264pass")
+        two_pass(master, mix, out_mp4, kbps, cache / "x264pass", x264=x264_args(config))
         size = out_mp4.stat().st_size
-        if size <= max_bytes or kbps <= MIN_VIDEO_KBPS:
+        if size <= budget or kbps <= MIN_VIDEO_KBPS:
             break
-        kbps = max(MIN_VIDEO_KBPS, int(kbps * max_bytes / size * 0.96))
-        print(f"  [{lang}] {size / 1e6:.2f} MB > {max_bytes / 1e6:.0f} MB, retrying", flush=True)
+        kbps = max(MIN_VIDEO_KBPS, int(kbps * budget / size * 0.96))
+        print(f"  [{lang}] {size / 1e6:.2f} MB > {budget / 1e6:.0f} MB, retrying", flush=True)
     for leftover in cache.glob("x264pass*"):
         leftover.unlink()
     print(f"  [{lang}] wrote {out_mp4.name} ({size / 1e6:.2f} MB, {tl['total']:.2f}s)", flush=True)
@@ -183,6 +207,7 @@ def main():
     config = load_config(project)
     if args.style:
         config["style"] = args.style
+    config = apply_style(config)
     compose(args.lang, args.cache, args.out_mp4, args.out_srt, project=project, config=config)
 
 
