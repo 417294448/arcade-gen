@@ -73,8 +73,10 @@ def resolve(page, step):
     return box, point
 
 
-def _perform(page, step, root, slow):
-    """Run one step; return the action-log fields (box / point / scale) for it."""
+def _perform(page, step, root, slow, capture=None):
+    """Run one step; return the action-log fields (box / point / scale) for it.
+
+    When `capture` is given, scrolling and typing grab frames while they animate the page."""
     do = step["do"]
     entry = {"point": None, "box": None, "scale": step.get("scale")}
     if do in POINTER_ACTIONS:
@@ -96,7 +98,17 @@ def _perform(page, step, root, slow):
             raise RecordError(f"{step.get('chapter', '?')}: {step['selector']} not found")
         page.eval_on_selector(step["selector"], "el => el.click()")
     elif do == "type":
-        page.keyboard.type(step["text"], delay=TYPE_DELAY_MS * slow)
+        if capture is None:
+            page.keyboard.type(step["text"], delay=TYPE_DELAY_MS * slow)
+        else:
+            window = TYPE_DELAY_MS * slow / 1000
+            for ch in step["text"]:
+                page.keyboard.type(ch)
+                t0 = time.monotonic()
+                while True:
+                    capture()
+                    if time.monotonic() - t0 >= window:
+                        break
     elif do == "key":
         page.keyboard.press(step["key"])
     elif do == "scroll":
@@ -111,7 +123,10 @@ def _perform(page, step, root, slow):
             page.evaluate("(y) => window.scrollTo(0, y)", start + (target - start) * eased)
             if u >= 1.0:
                 break
-            time.sleep(0.03)
+            if capture is None:
+                time.sleep(0.03)
+            else:
+                capture()
         page.evaluate("(y) => window.scrollTo(0, y)", target)
     return entry
 
@@ -127,7 +142,8 @@ def navigation_url(page_path, root=None):
     return path.resolve().as_uri()
 
 
-def record(timeline, page_path, out, slow=None, root=None, wait_until="load", settle_ms=SETTLE_MS, timeout_ms=30000):
+def record(timeline, page_path, out, slow=None, root=None, wait_until="load", settle_ms=SETTLE_MS, timeout_ms=30000,
+           target_fps=AUTO_TARGET_FPS):
     """Capture frames for the timeline; slow=None auto-calibrates from the measured capture rate.
 
     Returns (frames, actions, slow) where slow is the factor actually used."""
@@ -158,12 +174,26 @@ def record(timeline, page_path, out, slow=None, root=None, wait_until="load", se
         cdp.send("Animation.enable")
         if slow is None:
             fps = _measure_capture_fps(page, cdp)
-            slow = slow_for_fps(fps)
-            print(f"  auto slow={slow:g} (capture {fps:.1f} fps, target >= {AUTO_TARGET_FPS:.0f} fps effective)",
+            slow = slow_for_fps(fps, target_fps)
+            print(f"  auto slow={slow:g} (capture {fps:.1f} fps, target >= {target_fps:.0f} fps effective)",
                   file=sys.stderr)
         cdp.send("Animation.setPlaybackRate", {"playbackRate": 1.0 / slow})
         mono0 = time.monotonic()
         clock = lambda: (time.monotonic() - mono0) / slow  # noqa: E731 - video time
+
+        def capture():
+            """Grab one frame at the current video time (also used during scroll and typing)."""
+            now = clock()
+            # CDP clip coordinates are document coordinates; offset by the scroll position so the
+            # captured frame is always the current 1600x900 viewport.
+            scroll = page.evaluate("() => [window.scrollX, window.scrollY]")
+            clip = dict(CLIP, x=scroll[0], y=scroll[1])
+            shot = cdp.send("Page.captureScreenshot", {"format": "jpeg", "quality": JPEG_QUALITY, "clip": clip,
+                                                        "optimizeForSpeed": True})
+            name = f"{len(frames):06d}.jpg"
+            (frames_dir / name).write_bytes(base64.b64decode(shot["data"]))
+            frames.append({"t": round(now, 4), "file": f"frames/{name}"})
+
         i = 0
         while True:
             now = clock()
@@ -172,7 +202,7 @@ def record(timeline, page_path, out, slow=None, root=None, wait_until="load", se
                 lead = HOVER_LEAD if step["do"] in POINTER_ACTIONS else 0.0
                 if now >= step["t"] - lead:
                     try:
-                        entry = _perform(page, step, root, slow)
+                        entry = _perform(page, step, root, slow, capture)
                     except RecordError:
                         page.screenshot(path=str(out / "error.png"))
                         raise
@@ -184,15 +214,7 @@ def record(timeline, page_path, out, slow=None, root=None, wait_until="load", se
                     continue
             if now >= timeline["total"]:
                 break
-            # CDP clip coordinates are document coordinates; offset by the scroll position so the
-            # captured frame is always the current 1600x900 viewport.
-            scroll = page.evaluate("() => [window.scrollX, window.scrollY]")
-            clip = dict(CLIP, x=scroll[0], y=scroll[1])
-            shot = cdp.send("Page.captureScreenshot", {"format": "jpeg", "quality": JPEG_QUALITY, "clip": clip,
-                                                        "optimizeForSpeed": True})
-            name = f"{len(frames):06d}.jpg"
-            (frames_dir / name).write_bytes(base64.b64decode(shot["data"]))
-            frames.append({"t": round(now, 4), "file": f"frames/{name}"})
+            capture()
         browser.close()
     if not frames:
         raise RecordError("no frames captured")

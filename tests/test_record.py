@@ -15,6 +15,11 @@ PAGE = """<!doctype html><html><body style="margin:0">
 <button id="j" style="position:absolute;top:400px;width:80px;height:40px">js</button>
 <script>document.getElementById('j').style.left = (innerWidth / 2 - 40) + 'px';</script></body></html>"""
 
+TALL = """<!doctype html><html><body style="margin:0">
+<div style="height:3000px;background:linear-gradient(#fff,#000)"></div>
+<input id="q" style="position:absolute;left:100px;top:100px;width:300px">
+<div id="s" style="position:absolute;top:2000px;height:50px;width:100px">s</div></body></html>"""
+
 
 class ResolveTest(unittest.TestCase):
     @classmethod
@@ -91,7 +96,8 @@ class RecordTest(unittest.TestCase):
         times = [f["t"] for f in frames]
         self.assertGreater(len(frames), 1)
         self.assertEqual(times, sorted(times))
-        self.assertEqual(Image.open(tmp / "rec" / frames[0]["file"]).size, (3200, 1800))
+        with Image.open(tmp / "rec" / frames[0]["file"]) as img:
+            self.assertEqual(img.size, (3200, 1800))
         self.assertGreater(len(frames), 1.6 * 3)  # more than a handful of frames per second of video
         clicks = [a for a in actions if a["do"] == "click"]
         self.assertEqual(len(clicks), 1)
@@ -102,6 +108,20 @@ class RecordTest(unittest.TestCase):
         self.assertIsNone(cams[1]["box"])
         moves = [a for a in actions if a["do"] == "move"]
         self.assertEqual(moves[0]["point"], [800, 420])  # page laid out at a true 1600px width
+
+    def test_scroll_is_captured_mid_motion(self):
+        tmp = Path(tempfile.mkdtemp()); page = tmp / "tall.html"; page.write_text(TALL, encoding="utf-8")
+        tl = {"total": 2.0, "steps": [{"t": 0.2, "chapter": "x", "do": "scroll", "selector": "#s"}]}
+        frames, _, _ = record(tl, page, tmp / "rec", slow=2.0)
+        during = [f for f in frames if 0.2 < f["t"] < 0.2 + 0.7]
+        self.assertGreaterEqual(len(during), 3)
+
+    def test_typing_is_captured(self):
+        tmp = Path(tempfile.mkdtemp()); page = tmp / "tall.html"; page.write_text(TALL, encoding="utf-8")
+        tl = {"total": 1.6, "steps": [{"t": 0.1, "chapter": "x", "do": "click", "selector": "#q"},
+                                      {"t": 0.3, "chapter": "x", "do": "type", "text": "hello world"}]}
+        frames, _, _ = record(tl, page, tmp / "rec", slow=2.0)
+        self.assertGreaterEqual(len([f for f in frames if 0.3 < f["t"] < 0.3 + 11 * 0.045]), 2)
 
 
 if __name__ == "__main__":

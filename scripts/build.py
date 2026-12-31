@@ -23,10 +23,11 @@ from pathlib import Path
 from PIL import Image
 
 from compose import compose
-from vlib.config import (STYLES, cache_dir, is_url, load_config, output_stem, page_target, resolve, style_of,
-                         target_lufs)
+from vlib.budget import capture_target_fps, output_fps
+from vlib.config import (STYLES, apply_style, cache_dir, is_url, load_config, output_stem, page_target, resolve,
+                         style_of, target_lufs)
 from vlib.preview import preview_is_current, run_preview
-from vlib.record import record
+from vlib.record import AUTO_TARGET_FPS, record
 from vlib.sound import mix
 from vlib.storyboard import load_storyboard, marked_segments, validate
 from vlib.timeline import build_timeline
@@ -51,7 +52,7 @@ def page_signature(project, page_value):
     return f"{target}|{stat.st_mtime_ns}|{stat.st_size}"
 
 
-def record_is_current(cache, tl, slow, source=None):
+def record_is_current(cache, tl, slow, source=None, target_fps=AUTO_TARGET_FPS):
     meta_path = cache / "record.meta.json"
     for name in ("frames.json", "actions.json"):
         if not (cache / name).exists():
@@ -65,6 +66,9 @@ def record_is_current(cache, tl, slow, source=None):
         return False
     if slow is None:
         if not meta.get("slow_auto"):
+            return False
+        # Caches recorded before target_fps was tracked were captured for 34 fps effective.
+        if meta.get("target_fps", AUTO_TARGET_FPS) != target_fps:
             return False
     elif meta.get("slow") != slow:
         return False
@@ -152,13 +156,13 @@ def validate_project(project, page_override=None):
     return errors, sb, config
 
 
-def record_needed(cache, tl, slow, source_sig, start, force_record=False):
+def record_needed(cache, tl, slow, source_sig, start, force_record=False, target_fps=AUTO_TARGET_FPS):
     """Whether the record stage will actually drive the page (vs. reuse cached frames)."""
     if STAGES.index(start) > STAGES.index("record"):
         return False
     if force_record or start == "record":
         return True
-    return not record_is_current(cache, tl, slow, source_sig)
+    return not record_is_current(cache, tl, slow, source_sig, target_fps=target_fps)
 
 
 def run_lang(lang, project, config, start, slow, page_value, force_record=False, skip_preview=False):
@@ -189,8 +193,10 @@ def run_lang(lang, project, config, start, slow, page_value, force_record=False,
 
     rec = config.get("record") or {}
     source_sig = page_signature(project, page_value)
+    fps = output_fps(config, tl["total"])
+    target = capture_target_fps(fps)
     if first <= STAGES.index("record"):
-        if not record_needed(cache, tl, slow, source_sig, start, force_record):
+        if not record_needed(cache, tl, slow, source_sig, start, force_record, target_fps=target):
             print("  record: reusing cached frames", flush=True)
         else:
             preview_key = f"{timeline_hash(tl)}|{source_sig}"
@@ -209,11 +215,11 @@ def run_lang(lang, project, config, start, slow, page_value, force_record=False,
             _, _, used_slow = record(tl, page_value, cache, slow=slow, root=project,
                                      wait_until=rec.get("wait_until", "load"),
                                      settle_ms=rec.get("settle_ms", 1500),
-                                     timeout_ms=rec.get("timeout_ms", 30000))
+                                     timeout_ms=rec.get("timeout_ms", 30000), target_fps=target)
             (cache / "record.meta.json").write_text(json.dumps(
                 {"timeline": timeline_hash(tl), "slow": used_slow, "slow_auto": slow is None,
-                 "total": tl["total"], "source": source_sig}), encoding="utf-8")
-    elif not record_is_current(cache, tl, slow):
+                 "total": tl["total"], "source": source_sig, "target_fps": target}), encoding="utf-8")
+    elif not record_is_current(cache, tl, slow, target_fps=target):
         raise SystemExit(f"{lang}: recording is missing or stale; rerun with --from record")
 
     actions = json.loads((cache / "actions.json").read_text(encoding="utf-8"))
@@ -264,6 +270,7 @@ def main():
     page_value = page_override or config["page"]
     if args.style:
         config["style"] = args.style
+    config = apply_style(config)
 
     logo = config.get("logo")
     if logo and not resolve(project, logo).exists():

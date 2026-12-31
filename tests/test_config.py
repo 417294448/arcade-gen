@@ -129,6 +129,19 @@ class RecordNeededTest(unittest.TestCase):
         self.assertTrue(record_is_current(fixed, self.TL, 5.5, "src"))
         self.assertTrue(record_needed(fixed, self.TL, None, "src", "voice"))
 
+    def test_auto_cache_tracks_target_fps(self):
+        # meta: {"timeline": h, "slow": 5.5, "slow_auto": True, "source": sig}（不含 target_fps）
+        cache = self._cache(slow=5.5)
+        meta = json.loads((cache / "record.meta.json").read_text(encoding="utf-8"))
+        (cache / "record.meta.json").write_text(json.dumps(dict(meta, slow_auto=True)), encoding="utf-8")
+        self.assertTrue(record_is_current(cache, self.TL, None, "src"))                    # 旧缓存 = 34
+        self.assertFalse(record_is_current(cache, self.TL, None, "src", target_fps=64.0))
+        (cache / "record.meta.json").write_text(json.dumps(dict(meta, slow_auto=True, target_fps=64.0)),
+                                                encoding="utf-8")
+        self.assertTrue(record_is_current(cache, self.TL, None, "src", target_fps=64.0))
+        self.assertTrue(record_needed(cache, self.TL, None, "src", "voice", target_fps=34.0))
+        self.assertFalse(record_needed(cache, self.TL, None, "src", "voice", target_fps=64.0))
+
 
 
 class StyleTest(unittest.TestCase):
