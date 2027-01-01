@@ -2,14 +2,24 @@
 __pycache__/
 *.py[cod]
 *.pyo
+build/
+dist/
+.eggs/
+*.egg-info/
+.venv/
+venv/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.hypothesis/
+.tox/
+.nox/
 .coverage
+.coverage.*
+coverage.xml
 htmlcov/
-.venv/
-venv/
-*.egg-info/
+
+# Environment and secrets
 .env
 .env.*
 
@@ -22,17 +32,24 @@ out/
 参考项目/
 peak3-video/
 
-# Agent working scratch (plans, review packages, logs)
+# Agent and IDE local state (plans, review packages, logs, worktrees)
 .superpowers/
 .claude/worktrees/
 .claude/settings.local.json
+.trae/
 
 # Tooling / editor / OS
 .screenshots/
 .idea/
 .vscode/
 .DS_Store
+._*
 Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
 *.swp
 *.swo
 *.tmp
+*.bak
+*~
