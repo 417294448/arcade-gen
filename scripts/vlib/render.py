@@ -51,8 +51,12 @@ CALLOUT_POP = 0.14                          # kinetic callout scales 0.86 -> 1.0
 CALLOUT_FLY = 20                            # kinetic callout slides up 20 px while popping in
 SUB_WORD_DUR, SUB_WORD_RISE = 0.16, 14      # kinetic subtitle tokens pop up 14 px in 0.16 s, staggered
 SUB_STAGGER = {"zh": 0.03, "en": 0.035}
-WIPE_IN = 0.30                              # kinetic chapter wipe: brand band crosses the frame just before the card
+WIPE_IN = 0.30                              # kinetic chapter wipe: brand arc sweeps the frame just before the card
+WIPE_THICK, WIPE_EDGE = 700, 70             # arc band thickness and its light leading edge
+TILT_DEG, TILT_FOCAL = 6.0, 2.2             # kinetic card pose: window rotateX amount and focal length (× height)
 CLICK_ZOOM, CLICK_ZOOM_DUR = 0.045, 0.36    # kinetic click feedback: short zoom pulse around the click point
+COMPARE_AFTER, COMPARE_DUR = 0.12, 0.5      # kinetic restore feedback: before/after seam starts after this delay
+COMPARE_MIN, COMPARE_LAG = 0.25, 0.35       # skip when the chapter leaves < 0.25 s; old frame sampled this far back
 
 FONT_DIR = Path("C:/Windows/Fonts")
 # Bundled first, for every style: Inter (English/numbers) and the Noto Sans SC variable font (Chinese)
@@ -132,6 +136,15 @@ def font(kind, size):
 
 def text_font(lang, size):
     return font("zh" if lang == "zh" else "en", size)
+
+
+def _persp_coeffs(dst, src):
+    """PIL PERSPECTIVE coefficients mapping output points `dst` back to source points `src`."""
+    a, b = [], []
+    for (x, y), (u, v) in zip(dst, src):
+        a.append([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.append(u)
+        a.append([0, 0, 0, x, y, 1, -v * x, -v * y]); b.append(v)
+    return np.linalg.solve(np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64))
 
 
 def rounded_mask(size, radius, corners=(True, True, True, True), ss=4):
@@ -247,10 +260,11 @@ class Renderer:
         self.actions = sorted(actions, key=lambda a: a["t"])
         self.pointer = [a for a in self.actions if a.get("point")]
         self.presses = [a for a in self.pointer if a.get("do") in PRESS_ACTIONS]
+        self.restores = [a for a in self.actions if a.get("do") == "restore"]
         self.keys = camera_keys(self.actions)
         self.chapters = timeline["chapters"]
         self.content_ids = [c["id"] for c in self.chapters[1:-1]]
-        self._wipe_band = None
+        self._wipe_dist = None
         self.backdrop = build_backdrop(self.brand, self.bg_top, self.bg_bottom, self.theme)
         if self.style in ("cinematic", "kinetic"):
             ox, oy = BACKDROP_OFFSET
@@ -542,14 +556,65 @@ class Renderer:
     def _window(self, t, chapter):
         cam = self._camera(t)
         win = self.chrome.copy()
-        win.paste(self._page_kinetic(t, cam) if self.style == "kinetic" else self._page(t, cam), (0, BAR_H))
+        if self.style == "kinetic":
+            page = self._compare_wipe(self._page_kinetic(t, cam), t, cam)
+        else:
+            page = self._page(t, cam)
+        win.paste(page, (0, BAR_H))
         self._draw_badge(win, t, chapter)
         self._draw_callout(win, t, cam, chapter)
         self._draw_cursor(win, t, cam)
         win.putalpha(self.win_mask)
         return win
 
-    def _place_window(self, canvas, win, dy=0.0, alpha=1.0, scale=1.0):
+    def _compare_span(self, a):
+        """Time span of the before/after wipe for a `restore` action, or None if too short."""
+        start = a["t"] + COMPARE_AFTER
+        chapter = next((c for c in self.chapters if c["start"] <= a["t"] < c["end"]), None)
+        end = chapter["end"] if chapter else a["t"] + 1.0
+        dur = min(COMPARE_DUR, end - 0.05 - start)
+        return (start, start + dur) if dur >= COMPARE_MIN else None
+
+    def _compare_wipe(self, page, t, cam):
+        """Kinetic restore feedback: after a `restore` action a brand seam sweeps left to right, showing
+        the pre-restore page on its right and the restored page on its left."""
+        for a in self.restores:
+            span = self._compare_span(a)
+            if span and span[0] <= t < span[1]:
+                seam = round(ease_in_out((t - span[0]) / (span[1] - span[0])) * CONTENT_W)
+                if seam <= 0:
+                    return page
+                old = self._crop_page(a["t"] - COMPARE_LAG, cam, Image.LANCZOS)
+                out = old.copy()
+                out.paste(page.crop((0, 0, seam, CONTENT_H)), (0, 0))
+                ImageDraw.Draw(out).rectangle((seam - 1, 0, seam + 2, CONTENT_H), fill=self.brand)
+                return out
+        return page
+
+    def _tilt_window(self, win, tilt):
+        """Kinetic chapter-card pose: rotateX about the window's horizontal mid-line (top edge recedes,
+        bottom comes forward); `tilt` is the 0..1 fraction of TILT_DEG. Returns (image, dx, dy) where
+        dx/dy shift the warped image relative to the unwarped top-left."""
+        w, h = win.size
+        theta = math.radians(TILT_DEG * tilt)
+        focal = TILT_FOCAL * h
+        cx, cy = w / 2, h / 2
+        src = [(0, 0), (w, 0), (w, h), (0, h)]
+        dst = []
+        for x, y in src:
+            xr, yr = x - cx, y - cy
+            z = -yr * math.sin(theta)                  # top (yr < 0) moves away from the camera
+            f = focal / (focal + z)
+            dst.append((cx + xr * f, cy + yr * math.cos(theta) * f))
+        min_x, max_x = min(p[0] for p in dst), max(p[0] for p in dst)
+        min_y, max_y = min(p[1] for p in dst), max(p[1] for p in dst)
+        ow, oh = int(math.ceil(max_x - min_x)), int(math.ceil(max_y - min_y))
+        moved = [(x - min_x, y - min_y) for x, y in dst]
+        warped = win.transform((ow, oh), Image.Transform.PERSPECTIVE, _persp_coeffs(moved, src),
+                               resample=Image.BICUBIC)
+        return warped, min_x, min_y
+
+    def _place_window(self, canvas, win, dy=0.0, alpha=1.0, scale=1.0, tilt=0.0):
         if alpha <= 0:
             return
         sh = self.shadow
@@ -564,7 +629,11 @@ class Renderer:
         x = (OUT_W - win.width) / 2
         y = (OUT_H - win.height) / 2 + dy
         canvas.alpha_composite(sh, (round(x - self.shadow_pad * scale), round(y - self.shadow_pad * scale)))
-        canvas.alpha_composite(win, (round(x), round(y)))
+        if tilt > 0:
+            win, ox, oy = self._tilt_window(win, tilt)
+            canvas.alpha_composite(win, (round(x + ox), round(y + oy)))
+        else:
+            canvas.alpha_composite(win, (round(x), round(y)))
 
     def _draw_logo(self, canvas, center_y, alpha, scale=1.0):
         if not self.logo or alpha <= 0:
@@ -658,28 +727,28 @@ class Renderer:
                 img.putalpha(tile.getchannel("A").point(lambda v: int(v * alpha)))
             canvas.alpha_composite(img, (round(ox + x), round(oy + y + (1 - k) * SUB_WORD_RISE)))
 
-    def _wipe_sprite(self):
-        """Brand-coloured tilted band (with a light leading edge) swept across the frame at chapter cuts."""
-        if self._wipe_band is None:
-            band = Image.new("RGBA", (560, 1800), (*self.brand, 240))
-            ImageDraw.Draw(band).rectangle((478, 0, 559, 1799), fill=(255, 255, 255, 110))
-            self._wipe_band = band.rotate(20, resample=Image.BICUBIC, expand=True)
-        return self._wipe_band
-
     def _draw_wipe(self, canvas, t):
-        """Kinetic chapter transition: the band crosses the whole frame in the WIPE_IN seconds before a
+        """Kinetic chapter transition: a brand-coloured arc (a ring band expanding from the frame centre,
+        with a light outer edge) sweeps outward across the whole frame in the WIPE_IN seconds before a
         content chapter starts, ending as the chapter card comes in."""
         for c in self.chapters[1:-1]:
             start = c["start"] - WIPE_IN
             if start <= t < c["start"]:
-                sprite = self._wipe_sprite()
-                x = round(-sprite.width + (t - start) / WIPE_IN * (OUT_W + sprite.width))
-                y = round((OUT_H - sprite.height) / 2)
-                sx0, sy0 = max(0, -x), max(0, -y)
-                dx0, dy0 = max(0, x), max(0, y)
-                w, h = min(sprite.width - sx0, OUT_W - dx0), min(sprite.height - sy0, OUT_H - dy0)
-                if w > 0 and h > 0:
-                    canvas.alpha_composite(sprite.crop((sx0, sy0, sx0 + w, sy0 + h)), (dx0, dy0))
+                spans = (self._compare_span(a) for a in self.restores)
+                if any(s and s[0] < c["start"] and s[1] > start for s in spans):
+                    return                      # the before/after wipe owns this cut
+                if self._wipe_dist is None:
+                    ys, xs = np.mgrid[0:OUT_H, 0:OUT_W]
+                    self._wipe_dist = np.hypot(xs - OUT_W / 2, ys - OUT_H / 2).astype(np.float32)
+                d = self._wipe_dist
+                outer = (t - start) / WIPE_IN * (math.hypot(OUT_W / 2, OUT_H / 2) + WIPE_THICK)
+                ring = (d <= outer) & (d > outer - WIPE_THICK)
+                if not ring.any():
+                    return
+                rgba = np.zeros((OUT_H, OUT_W, 4), dtype=np.uint8)
+                rgba[ring] = (*self.brand, 240)
+                rgba[(d <= outer) & (d > outer - WIPE_EDGE)] = (255, 255, 255, 110)
+                canvas.alpha_composite(Image.fromarray(rgba))
                 return
 
     # ---- public --------------------------------------------------------
@@ -738,7 +807,8 @@ class Renderer:
             # Chapter card: the window drops back and shrinks while the card animates on the stage.
             k = card_pose(t, card)
             self._draw_stage(canvas, f"card-{card['id']}", t)
-            self._place_window(canvas, self._window(t, chapter), dy=CARD_DROP * k, scale=1 - CARD_SCALE * k)
+            self._place_window(canvas, self._window(t, chapter), dy=CARD_DROP * k, scale=1 - CARD_SCALE * k,
+                               tilt=k if self.style == "kinetic" else 0.0)
         else:
             self._place_window(canvas, self._window(t, chapter))
         if self.style == "kinetic":

@@ -192,6 +192,15 @@ class KineticRenderTest(unittest.TestCase):
         Renderer(TIMELINE, self.frames, [], "en", self.cache, config={"style": "kinetic"})
         self.assertEqual(FONTS["en"].name, "Inter-SemiBold.ttf")
 
+    def test_card_window_tilts_in_perspective(self):
+        corner = (WIN_X + 8, WIN_Y + 5)
+        plain = self.r.frame(5.4).getpixel(corner)            # 卡片前后：窗口直角在画面里（浅色 chrome）
+        tilted = self.r.frame(4.6).getpixel(corner)           # 卡片中：窗口 3D 倾斜，顶边内收下移，露出舞台蓝
+        self.assertGreater(sum(plain), 600)
+        self.assertGreater(tilted[2], 200)
+        self.assertLess(tilted[0], 60)
+        self.assertEqual(self.r.frame(4.6).tobytes(), self.r.frame(4.6).tobytes())
+
     def test_bundled_fonts_are_the_default_for_every_style(self):
         for style in ("classic", "cinematic", "kinetic"):
             Renderer(TIMELINE, self.frames, [], "zh", self.cache, config={"style": style})
@@ -260,11 +269,47 @@ class KineticBodyFxTest(unittest.TestCase):
                        if abs(px[x, y][0] - brand[0]) < 32 and abs(px[x, y][1] - brand[1]) < 32
                        and abs(px[x, y][2] - brand[2]) < 32)
 
-        self.assertGreater(brand_count(r.frame(3.85)), 15000)       # 章节切换前的品牌色斜带
+        self.assertGreater(brand_count(r.frame(3.85)), 15000)       # 章节切换前的品牌色弧带
         self.assertLess(brand_count(r.frame(3.5)), 2000)
         self.assertLess(brand_count(r.frame(4.05)), 2000)
+        mid = r.frame(3.85)
+        self.assertFalse(near(mid.getpixel((960, 540)), brand, 40))    # 弧形擦除：中心先让出
+        self.assertTrue(near(mid.getpixel((300, 300)), brand, 40))     # 外圈品牌弧带盖过画面
         classic = Renderer(TIMELINE, self.frames, [], "en", self.cache)
         self.assertLess(brand_count(classic.frame(3.85)), 2000)     # classic 不受影响
+
+    def test_restore_before_after_wipe(self):
+        cache, frames = fake_cache([(0.0, (255, 0, 0)), (6.0, (0, 0, 255))])
+        acts = [{"t": 6.0, "do": "restore"}]
+        r = Renderer(TIMELINE, frames, acts, "en", cache, config={"style": "kinetic"})
+        t = 6.0 + 0.12 + 0.25                                 # 对比擦除中段（6.12 起 0.5 s）
+        img = r.frame(t)
+        y = WIN_Y + BAR_H + 120
+        left = img.getpixel((WIN_X + 300, y))
+        right = img.getpixel((WIN_X + 1300, y))
+        seam = img.getpixel((WIN_X + 826, y))
+        self.assertGreater(left[2], 200)                      # 左侧：恢复后的新画面
+        self.assertLess(left[0], 60)
+        self.assertGreater(right[0], 200)                     # 右侧：恢复前的旧画面
+        self.assertLess(right[2], 60)
+        self.assertTrue(near(seam, (109, 94, 246), 45))       # 品牌色竖向接缝
+        classic = Renderer(TIMELINE, frames, acts, "en", cache)
+        whole = classic.frame(t).getpixel((WIN_X + 1300, y))
+        self.assertGreater(whole[2], 200)                     # classic 不擦除
+
+    def test_restore_compare_suppresses_colliding_chapter_wipe(self):
+        tl = {"total": 16.0,
+              "chapters": [{"id": "intro", "start": 0.0, "end": 4.0, "badge": "", "callout": ""},
+                           {"id": "a", "start": 4.0, "end": 8.0, "badge": "A", "callout": ""},
+                           {"id": "b", "start": 8.0, "end": 12.0, "badge": "B", "callout": ""},
+                           {"id": "outro", "start": 12.0, "end": 16.0, "badge": "", "callout": ""}],
+              "lines": [], "steps": []}
+        cache, frames = fake_cache([(0.0, (255, 0, 0)), (7.0, (0, 0, 255))])
+        acts = [{"t": 7.3, "do": "restore"}]                  # 对比 7.42–7.92，与 b 章弧带 7.70–8.00 撞车
+        r = Renderer(tl, frames, acts, "en", cache, config={"style": "kinetic"})
+        center = r.frame(7.80).getpixel((960, 540))
+        self.assertGreater(center[2], 200)                    # 中心仍是恢复后的页面（蓝色），不被弧带盖住
+        self.assertLess(center[0], 60)
 
     def test_kinetic_click_zoom_pulse(self):
         acts = [{"t": 6.0, "do": "click", "point": [800, 450], "box": [700, 400, 200, 100], "selector": "#x"}]
