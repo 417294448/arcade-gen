@@ -16,12 +16,12 @@ class EaseTest(unittest.TestCase):
         self.assertAlmostEqual(glide(0.5), 0.5, places=4)
 
     def test_shapes(self):
-        # expo-out bezier 近似：10% 时间约走过一半（精确值约 0.4944）
+        # expo-out bezier: at 10% of the time about half the distance is covered (exact ~0.4944)
         self.assertGreater(ease_out(0.1), 0.49)
         self.assertLess(ease_in(0.5), 0.2)
-        self.assertGreater(max(back(i / 100) for i in range(101)), 1.03)   # 约 4% 过冲
+        self.assertGreater(max(back(i / 100) for i in range(101)), 1.03)   # ~4% overshoot
         vals = [glide(i / 50) for i in range(51)]
-        self.assertEqual(vals, sorted(vals))                    # 单调
+        self.assertEqual(vals, sorted(vals))                    # monotonic
 
 
 class ShutterTest(unittest.TestCase):

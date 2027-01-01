@@ -33,7 +33,7 @@
       ],
       "steps": [
         {"line": 0, "delay": 0.2, "do": "click", "selector": "header button[aria-label=\"Search\"]"},
-        {"line": 0, "delay": 0.6, "do": "camera", "selector": "[role=\"dialog\"]", "scale": 1.6},
+        {"line": 0, "delay": 0.6, "do": "camera", "selector": "[role=\"dialog\"]", "scale": 1.35},
         {"line": 0, "delay": 1.2, "do": "type", "text": "notion"},
         {"line": 1, "delay": 0.25, "do": "move", "selector": "[role=\"dialog\"]"},
         {"line": -1, "delay": 0.05, "do": "key", "key": "Escape"},
@@ -50,6 +50,7 @@
       ],
       "steps": [
         {"line": 0, "delay": 0.05, "do": "scroll", "selector": "#tools"},
+        {"line": 0, "delay": 0.25, "do": "move", "selector": "#tools a[href=\"/openseo\"]"},
         {"line": 0, "delay": 0.9, "do": "click", "selector": "button:has-text(\"Filters\")"},
         {"line": 0, "delay": 1.25, "do": "camera", "selector": "div.grid:has([cmdk-root])", "scale": 1.45},
         {"line": 1, "delay": 0.25, "do": "click", "selector": "[cmdk-item][data-value=\"mit\"]"},
@@ -82,7 +83,7 @@
     {
       "id": "tool",
       "badge": {"en": "Tool pages", "zh": "工具详情"},
-      "callout": {"en": "Stars · license · repo", "zh": "星标 · 许可证 · 仓库"},
+      "callout": {"en": "", "zh": ""},
       "lines": [
         {"en": {"text": "Open any tool, like Firecrawl."}, "zh": {"text": "点开任意工具，比如 Firecrawl。"}},
         {"en": {"text": "Stars, license, and live project stats."}, "zh": {"text": "星标、许可证、仓库动态，一目了然。"}}
@@ -114,7 +115,7 @@
     {
       "id": "notion",
       "badge": {"en": "Compare", "zh": "对比"},
-      "callout": {"en": "Ranked picks", "zh": "排行对比"},
+      "callout": {"en": "", "zh": ""},
       "lines": [
         {"en": {"text": "Search Notion, and open its page."}, "zh": {"text": "搜索 Notion，打开它的专属页面。"}},
         {"en": {"text": "Compare ranked open source alternatives."}, "zh": {"text": "开源替代品排行，一目了然。"}}
@@ -125,7 +126,7 @@
         {"line": 0, "delay": 1.15, "do": "camera", "selector": "a[href=\"/alternatives/notion\"]", "scale": 1.8},
         {"line": 0, "delay": 1.7, "do": "click", "selector": "a[href=\"/alternatives/notion\"]"},
         {"line": 1, "delay": 0.3, "do": "camera", "selector": "h1", "scale": 1.45},
-        {"line": 1, "delay": 1.25, "do": "camera", "selector": "h2:has-text(\"Macro Docs\")", "scale": 1.9},
+        {"line": 1, "delay": 1.6, "do": "camera", "selector": "h2:has-text(\"Macro Docs\")", "scale": 1.9},
         {"line": -1, "delay": 0.0, "do": "camera", "selector": "full"}
       ]
     },
@@ -138,6 +139,7 @@
         {"en": {"text": "Every workflow has its own corner."}, "zh": {"text": "每个场景，都有专属入口。"}}
       ],
       "steps": [
+        {"line": 0, "delay": 0.05, "do": "move", "selector": "h1"},
         {"line": 0, "delay": 0.15, "do": "click", "selector": "header a[href=\"/categories\"]:visible"},
         {"line": 0, "delay": 1.15, "do": "camera", "selector": "h1", "scale": 1.35},
         {"line": 1, "delay": 0.15, "do": "camera", "selector": ".columns-3xs > div:first-child", "scale": 1.7},
@@ -148,7 +150,7 @@
     {
       "id": "trending",
       "badge": {"en": "Collections", "zh": "合集"},
-      "callout": {"en": "Trending now", "zh": "当下热门"},
+      "callout": {"en": "", "zh": ""},
       "lines": [
         {"en": {"text": "Curated collections surface what's trending."}, "zh": {"text": "精选合集，发现当下热门项目。"}},
         {"en": {"text": "GitHub stars, growth, and fresh releases."}, "zh": {"text": "GitHub 星标与增长，一目了然。"}}

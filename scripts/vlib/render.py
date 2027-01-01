@@ -250,7 +250,11 @@ class Renderer:
         self.window_title = str(self.config.get("window_title") or "")
         self.repo = str(self.config.get("repo") or "")
         self.end_card = self.config.get("end_card") or {}
+        # Kinetic subtitles are always the plate-less outlined style (token pop + soft shadow look);
+        # subtitle.style only drives classic and cinematic.
         style = str((self.config.get("subtitle") or {}).get("style") or "plate")
+        if self.style == "kinetic":
+            style = "minimal"
         self.sub_style = style if style in SUB_STYLES else "plate"
         self.marks = timeline.get("stage") or {}
         self.stage = stage or {}

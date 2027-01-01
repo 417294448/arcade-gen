@@ -184,13 +184,13 @@ class KineticStageTest(unittest.TestCase):
 
     def test_seek_is_deterministic(self):
         p = intro_params("en", logo="svg", hook="Pick the [right model].")
-        t = p["marks"]["hook_at"] + 0.3                       # 翻牌进行中
+        t = p["marks"]["hook_at"] + 0.3                       # flip in progress
         a = self.shot(p, t)
         self.shot(p, t + 2.0)
         b = self.shot(p, t)
         self.assertEqual(a.tobytes(), b.tobytes())
         q = outro_params("zh", title="选型[不再纠结]。")
-        t = 1.1                                               # 副标题计数进行中
+        t = 1.1                                               # subtitle counting in progress
         a = self.shot(q, t)
         self.shot(q, t + 1.5)
         b = self.shot(q, t)
@@ -277,7 +277,7 @@ class KineticStageTest(unittest.TestCase):
     def test_card_number_rolls(self):
         p = card_params("zh", number=2, total=9, title="快速选型")
         self.assertEqual(p["fx"]["number"], "roll")
-        self.assertEqual(self.dom(p, 0.0, ROLLS), ["1"])        # 十位 0 没变，不滚
+        self.assertEqual(self.dom(p, 0.0, ROLLS), ["1"])        # tens digit 0 is unchanged and does not roll
         self.assertEqual(self.dom(p, 0.8, ROLLS), ["2"])
         q = card_params("zh", number=10, total=12, title="能力矩阵")
         self.assertEqual(self.dom(q, 0.0, ROLLS), ["0", "9"])
@@ -297,7 +297,7 @@ class KineticStageTest(unittest.TestCase):
         box = self.dom(p, 0.15, "() => { const r = document.querySelector('.face.front .card-row')"
                                 ".getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }")
         px = self.render(p, 0.15).getpixel((int(box[0]) + 20, int((box[1] + box[3]) / 2)))
-        self.assertGreater(px[3], 230)                           # 底板：不透明的深色像素
+        self.assertGreater(px[3], 230)                           # plate: opaque dark pixels
         self.assertLess(sum(px[:3]), 120)
         late = self.dom(p, 0.66, FACES)
         self.assertAlmostEqual(late["front"]["d"], 0.0, places=2)
@@ -312,10 +312,10 @@ class KineticStageTest(unittest.TestCase):
             self.assertAlmostEqual(f["front"]["d"], 1.0, places=2, msg=t)
             self.assertGreater(f["front"]["opacity"], 0.99, t)
             self.assertAlmostEqual(f["back"]["d"], 0.0, places=2, msg=t)
-        folding = self.dom(p, 0.48, FACES)                       # 正面收起中
+        folding = self.dom(p, 0.48, FACES)                       # front folding
         self.assertLess(folding["front"]["d"], 0.95)
         self.assertGreater(folding["front"]["d"], 0.05)
-        unfolding = self.dom(p, 0.55, FACES)                     # 背面展开中
+        unfolding = self.dom(p, 0.55, FACES)                     # back unfolding
         self.assertGreater(unfolding["back"]["d"], 0.1)
         self.assertLess(unfolding["back"]["d"], 0.99)
         settled = self.dom(p, 0.64, FACES)
@@ -332,11 +332,11 @@ class KineticStageTest(unittest.TestCase):
         })"""
         early = self.dom(p, 0.14, js)
         self.assertEqual(len(early["title"]), 4)
-        self.assertLess(early["title"][0], -1)                 # 偶数位从左滑入
-        self.assertGreater(early["title"][1], 1)               # 奇数位从右滑入
+        self.assertLess(early["title"][0], -1)                 # even tokens slide in from the left
+        self.assertGreater(early["title"][1], 1)               # odd tokens slide in from the right
         self.assertLess(early["title"][2], -1)
         self.assertGreater(early["title"][3], 1)
-        self.assertGreater(early["num"][0], 1.02)              # 编号块带放大弹出
+        self.assertGreater(early["num"][0], 1.02)              # number block pops with a scale-up
         self.assertGreater(early["num"][1], 0.5)
         done = self.dom(p, 0.82, js)
         for x in done["title"]:
@@ -351,15 +351,15 @@ class KineticStageTest(unittest.TestCase):
           const card = new DOMMatrixReadOnly(getComputedStyle(document.querySelector('.card')).transform);
           return {ruleA: rule.a, cardA: card.a, cardF: card.f};
         }"""
-        mid = self.dom(p, 1.12, js)                            # 退场 0.85–1.2
-        self.assertLess(mid["ruleA"], 0.95)                    # 细线从右往左收起
-        self.assertLess(mid["cardA"], 1.0)                     # 卡片轻微缩小上移
+        mid = self.dom(p, 1.12, js)                            # exit 0.85-1.2 s
+        self.assertLess(mid["ruleA"], 0.95)                    # rule wipes closed right to left
+        self.assertLess(mid["cardA"], 1.0)                     # card lifts and shrinks slightly
         self.assertLess(mid["cardF"], -1.0)
         settled = self.dom(p, 0.82, js)
         self.assertAlmostEqual(settled["ruleA"], 1.0, places=1)
         q = card_scene_params("zh", "dark", 6, 9, "深色模式")
         rule_js = "() => new DOMMatrixReadOnly(getComputedStyle(document.querySelector('.face.back .rule')).transform).a"
-        self.assertLess(self.dom(q, 1.12, rule_js), 0.95)      # 翻转卡背面细线同样收起
+        self.assertLess(self.dom(q, 1.12, rule_js), 0.95)      # flip card's back rule wipes closed too
 
     def test_card_flip_lang(self):
         js = """() => {
@@ -418,10 +418,10 @@ class KineticStageTest(unittest.TestCase):
 
     def test_bar_glint_stays_on_bar(self):
         base = outro_params("zh", title="选型[不再纠结]。")
-        marks = dict(base["marks"], logo_at=3.0)             # 卡片退场晚于扫光，扫光才有时间做完
+        marks = dict(base["marks"], logo_at=3.0)             # card leaves after the glint so the glint has time to finish
         on = dict(base, marks=marks, fx=dict(base["fx"], keyword=[{"effect": "glint", "numbers": []}], glint=False))
         off = dict(on, fx=dict(on["fx"], keyword=[{"effect": "rise", "numbers": []}]))
-        t = 0.74 + 0.5 + 0.55                                 # 条画完 1.24，扫光中点 1.79
+        t = 0.74 + 0.5 + 0.55                                 # bar finishes at 1.24, glint midpoint at 1.79
         on_img, off_img = self.render(on, t), self.render(off, t)
         mask = _diff_mask(on_img, off_img)
         self.assertGreater(mask.histogram()[255], 50)
@@ -439,15 +439,15 @@ class KineticStageTest(unittest.TestCase):
         on = dict(base, marks=marks, fx=dict(base["fx"], keyword=[{"effect": "glint", "numbers": []}], glint=False))
         js = ("() => { const b = document.querySelector('.bar-sheen .band');"
               " return b ? new DOMMatrixReadOnly(getComputedStyle(b).transform).e : null; }")
-        xs = [self.dom(on, t, js) for t in (1.60, 1.79, 1.98)]    # 扫光窗口 1.49–2.09
+        xs = [self.dom(on, t, js) for t in (1.60, 1.79, 1.98)]    # glint window 1.49-2.09
         self.assertTrue(all(x is not None for x in xs), xs)
         self.assertLess(xs[0], xs[1])
         self.assertLess(xs[1], xs[2])
-        self.assertGreater(xs[1], 20)                             # 中点已扫到条内部
+        self.assertGreater(xs[1], 20)                             # midpoint has swept inside the bar
 
     def test_bar_glint_skipped_when_too_late(self):
         base = intro_params("zh", logo="svg", hook="选模型，[不再靠猜]。")
-        marks = dict(base["marks"], rise_at=base["marks"]["highlight_at"] + 0.5 + 0.4)   # 只剩 0.15 s
+        marks = dict(base["marks"], rise_at=base["marks"]["highlight_at"] + 0.5 + 0.4)   # only 0.15 s left
         on = dict(base, marks=marks, fx=dict(base["fx"], keyword=[{"effect": "glint", "numbers": []}], glint=False))
         off = dict(on, fx=dict(on["fx"], keyword=[{"effect": "rise", "numbers": []}]))
         t = marks["rise_at"] - 0.05

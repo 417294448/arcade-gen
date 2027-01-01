@@ -130,11 +130,11 @@ class RecordNeededTest(unittest.TestCase):
         self.assertTrue(record_needed(fixed, self.TL, None, "src", "voice"))
 
     def test_auto_cache_tracks_target_fps(self):
-        # meta: {"timeline": h, "slow": 5.5, "slow_auto": True, "source": sig}（不含 target_fps）
+        # meta: {"timeline": h, "slow": 5.5, "slow_auto": True, "source": sig} (no target_fps)
         cache = self._cache(slow=5.5)
         meta = json.loads((cache / "record.meta.json").read_text(encoding="utf-8"))
         (cache / "record.meta.json").write_text(json.dumps(dict(meta, slow_auto=True)), encoding="utf-8")
-        self.assertTrue(record_is_current(cache, self.TL, None, "src"))                    # 旧缓存 = 34
+        self.assertTrue(record_is_current(cache, self.TL, None, "src"))                    # old cache = 34 fps
         self.assertFalse(record_is_current(cache, self.TL, None, "src", target_fps=64.0))
         (cache / "record.meta.json").write_text(json.dumps(dict(meta, slow_auto=True, target_fps=64.0)),
                                                 encoding="utf-8")
@@ -143,7 +143,7 @@ class RecordNeededTest(unittest.TestCase):
         self.assertFalse(record_needed(cache, self.TL, None, "src", "voice", target_fps=64.0))
 
     def test_fixed_slow_cache_tracks_target_fps(self):
-        # 固定 slow 的缓存同样按 target_fps 区分：30 ↔ 60 fps 切换必须重录。
+        # Fixed-slow caches are also keyed by target_fps: a 30 ↔ 60 fps switch must re-record.
         cache = self._cache(slow=6.0)
         meta = json.loads((cache / "record.meta.json").read_text(encoding="utf-8"))
         (cache / "record.meta.json").write_text(json.dumps(dict(meta, target_fps=34.0)), encoding="utf-8")
@@ -190,9 +190,9 @@ class StyleTest(unittest.TestCase):
         self.assertEqual(apply_style(base)["video"]["fps"], "auto")
         own = dict(base, styles={"kinetic": {"qa": {"max_mb": 15}}})
         self.assertEqual(apply_style(own)["qa"]["max_mb"], 15)
-        self.assertEqual(apply_style(apply_style(own)), apply_style(own))   # 幂等
-        self.assertEqual(apply_style({"qa": {"max_mb": 10}})["qa"]["max_mb"], 10)  # classic 不受影响
-        self.assertEqual(base["qa"]["max_mb"], 10)                          # 不修改入参
+        self.assertEqual(apply_style(apply_style(own)), apply_style(own))   # idempotent
+        self.assertEqual(apply_style({"qa": {"max_mb": 10}})["qa"]["max_mb"], 10)  # classic is untouched
+        self.assertEqual(base["qa"]["max_mb"], 10)                          # does not mutate the input
 
     def test_validate_rejects_non_object_styles(self):
         tmp = Path(tempfile.mkdtemp())
