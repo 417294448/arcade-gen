@@ -1,6 +1,8 @@
 ---
 name: arcadegen
 description: "Turn a real single-page web app at a local HTML path or an http(s) URL into a polished Arcade-style product demo video: 1920x1080 MP4 plus SRT subtitles, Chinese narration by default (English on request), smooth camera push-ins, synthetic cursor and click rings, chapter badges, callouts, three selectable effect styles (classic, or cinematic with an HTML motion-graphics logo sting, hook headline and bookend end card, or kinetic with GSAP kinetic typography, beat-snapped chapter cards, a motion-blurred glide camera and 60 fps delivery when the budget allows), dark or light brand theme, procedural music/SFX, and automated QA. Use when the user asks to record, script, produce, or refresh a product demo video, product tour, walkthrough, launch video, or Arcade-style screen recording from an HTML page or URL."
+license: MIT
+compatibility: "Requires Python 3.12 with edge-tts, playwright, numpy, pillow and faster-whisper, Playwright Chromium, ffmpeg and ffprobe on PATH, and network access for edge-tts narration. Works in any Agent Skills client; every stage is a plain Python CLI."
 ---
 
 # ArcadeGen — Arcade-style product demo videos
