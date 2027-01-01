@@ -7,13 +7,14 @@ stage.py, static backdrop) and `kinetic` (same stage frames plus chapter cards, 
 motion blur, elastic callouts and the bundled Inter font)."""
 import bisect
 import math
+import re
 from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-from vlib.camera import H as PAGE_H, W as PAGE_W, camera_at, camera_keys, cursor_at, ease_in_out
+from vlib.camera import H as PAGE_H, PRESS_ACTIONS, W as PAGE_W, camera_at, camera_keys, cursor_at, ease_in_out
 from vlib.config import DEFAULTS, hex_rgb, mix_rgb, style_of
 from vlib.motion import back, blur_samples, ease_in, ease_out, glide, in_out, shutter_times, soft
 from vlib.srt import LEAD
@@ -47,6 +48,11 @@ KINETIC_CAMERA_MOVE = 0.9                   # kinetic camera push takes a little
 CARD_IN, CARD_OUT = 0.25, 0.35              # chapter card window pose (in fast, so the card shows)
 CARD_SCALE, CARD_DROP = 0.12, 70            # chapter card: window shrinks to 0.88 and drops 70 px
 CALLOUT_POP = 0.14                          # kinetic callout scales 0.86 -> 1.0 with a back overshoot
+CALLOUT_FLY = 20                            # kinetic callout slides up 20 px while popping in
+SUB_WORD_DUR, SUB_WORD_RISE = 0.16, 14      # kinetic subtitle tokens pop up 14 px in 0.16 s, staggered
+SUB_STAGGER = {"zh": 0.03, "en": 0.035}
+WIPE_IN = 0.30                              # kinetic chapter wipe: brand band crosses the frame just before the card
+CLICK_ZOOM, CLICK_ZOOM_DUR = 0.045, 0.36    # kinetic click feedback: short zoom pulse around the click point
 
 FONT_DIR = Path("C:/Windows/Fonts")
 # Bundled first, for every style: Inter (English/numbers) and the Noto Sans SC variable font (Chinese)
@@ -240,9 +246,11 @@ class Renderer:
         self.frame_times = [f["t"] for f in self.frames]
         self.actions = sorted(actions, key=lambda a: a["t"])
         self.pointer = [a for a in self.actions if a.get("point")]
+        self.presses = [a for a in self.pointer if a.get("do") in PRESS_ACTIONS]
         self.keys = camera_keys(self.actions)
         self.chapters = timeline["chapters"]
         self.content_ids = [c["id"] for c in self.chapters[1:-1]]
+        self._wipe_band = None
         self.backdrop = build_backdrop(self.brand, self.bg_top, self.bg_bottom, self.theme)
         if self.style in ("cinematic", "kinetic"):
             ox, oy = BACKDROP_OFFSET
@@ -323,6 +331,57 @@ class Renderer:
             self._subs[text] = img
         return self._subs[text]
 
+    def _row_tokens(self, row):
+        """Kinetic subtitle tokens: CJK per character with Latin words whole, English per word."""
+        if self.lang == "zh":
+            return re.findall(r"[A-Za-z0-9][A-Za-z0-9'’+.\-]*|\s+|.", row)
+        return re.findall(r"\s+|\S+", row)
+
+    def _sub_parts(self, text):
+        """Kinetic subtitle pieces: the plate plus one image per token, each with its position and
+        stagger delay, so tokens can pop in one after another over the plate."""
+        key = ("parts", text)
+        if key not in self._subs:
+            minimal = self.sub_style == "minimal"
+            size = (SUB_SIZE_MINIMAL if minimal else SUB_SIZE)[self.lang]
+            f = text_font(self.lang, size)
+            rows = wrap(text, self.lang)
+            gap = round(size * 0.3)
+            meas = ImageDraw.Draw(Image.new("L", (1, 1)))
+            widths = [meas.textlength(r, font=f) for r in rows]
+            pw, ph = int(max(widths) + 56), int(len(rows) * size + (len(rows) - 1) * gap + 30)
+            plate = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+            if not minimal:
+                body = Image.new("RGBA", (pw, ph), (10, 10, 24, 190))
+                plate.paste(body, (0, 0), rounded_mask((pw, ph), 14))
+            tokens, n = [], 0
+            th = int(size + 14)
+            y = 15 + size / 2
+            for row, w in zip(rows, widths):
+                x = (pw - w) / 2
+                for chunk in self._row_tokens(row):
+                    cw = meas.textlength(chunk, font=f)
+                    if chunk.strip():
+                        tile = Image.new("RGBA", (int(cw) + 8, th), (0, 0, 0, 0))
+                        ImageDraw.Draw(tile).text((4, th / 2), chunk, font=f, fill=(255, 255, 255, 255),
+                                                  anchor="lm", stroke_width=3 if minimal else 0,
+                                                  stroke_fill=(12, 14, 28, 215))
+                        if minimal:
+                            shadow = tile.getchannel("A").filter(ImageFilter.GaussianBlur(6)).point(
+                                lambda v: int(v * 0.55))
+                            soft = Image.new("RGBA", tile.size, (0, 0, 0, 255))
+                            soft.putalpha(shadow)
+                            base = Image.new("RGBA", tile.size, (0, 0, 0, 0))
+                            base.alpha_composite(soft, (0, 2))
+                            base.alpha_composite(tile)
+                            tile = base
+                        tokens.append((tile, x - 4, y - th / 2, n * SUB_STAGGER.get(self.lang, 0.035)))
+                        n += 1
+                    x += cw
+                y += size + gap
+            self._subs[key] = {"size": (pw, ph), "plate": plate, "tokens": tokens}
+        return self._subs[key]
+
     # ---- per-frame pieces ----------------------------------------------
     def _camera(self, t):
         if self.style == "kinetic":
@@ -334,6 +393,18 @@ class Renderer:
         if sy > SUB_BAND_TOP and s > 1.0:
             cy += (sy - SUB_BAND_TOP) / (s * CONTENT_H / PAGE_H)
             cy = min(cy, PAGE_H - PAGE_H / s / 2)
+        if self.style == "kinetic":
+            cx, cy, s = self._click_pulse(t, cx, cy, s)
+        return cx, cy, s
+
+    def _click_pulse(self, t, cx, cy, s):
+        """Kinetic click feedback: a short zoom pulse around the click point, a pure function of t."""
+        for a in self.presses:
+            u = (t - a["t"]) / CLICK_ZOOM_DUR
+            if 0.0 <= u < 1.0:
+                k = 1.0 + CLICK_ZOOM * math.sin(math.pi * u)
+                px, py = a["point"]
+                return px + (cx - px) / k, py + (cy - py) / k, s * k
         return cx, cy, s
 
     def _to_window(self, x, y, cam):
@@ -443,11 +514,15 @@ class Renderer:
         if below:
             y = ay + 28
         if self.style == "kinetic" and t < t0 + CALLOUT_IN:
-            # Elastic pop from the anchor-side corner (bottom-left in the default placement).
-            k = 0.86 + CALLOUT_POP * back((t - t0) / CALLOUT_IN)
+            # Elastic pop from the anchor-side corner (bottom-left in the default placement), flying
+            # up from 20 px below while it grows.
+            u = (t - t0) / CALLOUT_IN
+            k = 0.86 + CALLOUT_POP * back(u)
             sw, sh = max(1, round(pw * k)), max(1, round(ph * k))
             pill = pill.resize((sw, sh), Image.LANCZOS)
-            win.alpha_composite(pill, (round(x + pw - sw if left else x), round(y if below else y + ph - sh)))
+            fly = round((1 - min(1.0, u)) * CALLOUT_FLY)
+            win.alpha_composite(pill, (round(x + pw - sw if left else x),
+                                       round(y if below else y + ph - sh) + fly))
             return
         win.alpha_composite(pill, (round(x), round(y + rise)))
 
@@ -549,12 +624,62 @@ class Renderer:
         for line in self.tl["lines"]:
             start, end = line["start"] - LEAD, line["end"]
             if start <= t < end:
-                img = self._subtitle(line["text"])
                 a = min(1.0, (t - start) / SUB_FADE, (end - t) / SUB_FADE)
+                if self.style == "kinetic":
+                    self._draw_kinetic_subtitle(canvas, line["text"], t - start, a)
+                    return
+                img = self._subtitle(line["text"])
                 if a < 1.0:
                     img = img.copy()
                     img.putalpha(img.getchannel("A").point(lambda v: int(v * a)))
                 canvas.alpha_composite(img, (round((OUT_W - img.width) / 2), OUT_H - SUB_BOTTOM - img.height))
+                return
+
+    def _draw_kinetic_subtitle(self, canvas, text, u, a):
+        """Kinetic subtitle: the plate fades as a whole while each token pops up out of it in turn."""
+        parts = self._sub_parts(text)
+        pw, ph = parts["size"]
+        ox, oy = round((OUT_W - pw) / 2), OUT_H - SUB_BOTTOM - ph
+        plate = parts["plate"]
+        if plate.getbbox():
+            if a < 1.0:
+                plate = plate.copy()
+                plate.putalpha(plate.getchannel("A").point(lambda v: int(v * a)))
+            canvas.alpha_composite(plate, (ox, oy))
+        for tile, x, y, delay in parts["tokens"]:
+            k = ease_out((u - delay) / SUB_WORD_DUR)
+            if k <= 0.0:
+                continue
+            alpha = min(a, k)
+            if alpha >= 0.999:
+                img = tile
+            else:
+                img = tile.copy()
+                img.putalpha(tile.getchannel("A").point(lambda v: int(v * alpha)))
+            canvas.alpha_composite(img, (round(ox + x), round(oy + y + (1 - k) * SUB_WORD_RISE)))
+
+    def _wipe_sprite(self):
+        """Brand-coloured tilted band (with a light leading edge) swept across the frame at chapter cuts."""
+        if self._wipe_band is None:
+            band = Image.new("RGBA", (560, 1800), (*self.brand, 240))
+            ImageDraw.Draw(band).rectangle((478, 0, 559, 1799), fill=(255, 255, 255, 110))
+            self._wipe_band = band.rotate(20, resample=Image.BICUBIC, expand=True)
+        return self._wipe_band
+
+    def _draw_wipe(self, canvas, t):
+        """Kinetic chapter transition: the band crosses the whole frame in the WIPE_IN seconds before a
+        content chapter starts, ending as the chapter card comes in."""
+        for c in self.chapters[1:-1]:
+            start = c["start"] - WIPE_IN
+            if start <= t < c["start"]:
+                sprite = self._wipe_sprite()
+                x = round(-sprite.width + (t - start) / WIPE_IN * (OUT_W + sprite.width))
+                y = round((OUT_H - sprite.height) / 2)
+                sx0, sy0 = max(0, -x), max(0, -y)
+                dx0, dy0 = max(0, x), max(0, y)
+                w, h = min(sprite.width - sx0, OUT_W - dx0), min(sprite.height - sy0, OUT_H - dy0)
+                if w > 0 and h > 0:
+                    canvas.alpha_composite(sprite.crop((sx0, sy0, sx0 + w, sy0 + h)), (dx0, dy0))
                 return
 
     # ---- public --------------------------------------------------------
@@ -616,5 +741,7 @@ class Renderer:
             self._place_window(canvas, self._window(t, chapter), dy=CARD_DROP * k, scale=1 - CARD_SCALE * k)
         else:
             self._place_window(canvas, self._window(t, chapter))
+        if self.style == "kinetic":
+            self._draw_wipe(canvas, t)
         self._draw_subtitle(canvas, t)
         return canvas.convert("RGB")

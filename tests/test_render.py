@@ -4,8 +4,8 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-from vlib.render import (BAR_H, CARD_IN, FONTS, OUT_H, OUT_W, SUB_BOTTOM, WIN_X, WIN_Y, Renderer, card_pose,
-                         font)
+from vlib.render import (BAR_H, CARD_IN, FONTS, OUT_H, OUT_W, SUB_BOTTOM, WIN_H, WIN_W, WIN_X, WIN_Y, Renderer,
+                         card_pose, font)
 from vlib.srt import write_srt
 
 
@@ -202,6 +202,78 @@ class KineticRenderTest(unittest.TestCase):
             # The two Chinese roles are two weights of the variable font, not the same render.
             self.assertNotEqual(font("zh", 40).getlength("OpenAI 470"),
                                 font("zh-bold", 40).getlength("OpenAI 470"), style)
+
+
+class KineticBodyFxTest(unittest.TestCase):
+    """Kinetic motion on the body of the video: subtitles, callouts, chapter wipes and click pulses."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.cache, cls.frames = fake_cache([(0.0, (255, 0, 0))])
+
+    def make(self, actions=()):
+        return Renderer(TIMELINE, self.frames, list(actions), "en", self.cache, config={"style": "kinetic"})
+
+    def test_kinetic_subtitle_pops_in_word_by_word(self):
+        r = self.make()
+        start = 5.0 - 0.1                                    # line start - LEAD
+        img = r._subtitle("Switch the canvas.")
+        x0 = round((OUT_W - img.width) / 2)
+        y0 = OUT_H - SUB_BOTTOM - img.height
+        third = img.width // 3
+
+        def ink(frame, xa, xb):
+            crop = frame.crop((x0 + xa, y0, x0 + xb, y0 + img.height)).convert("L")
+            return sum(1 for v in crop.getdata() if v > 150)
+
+        early = r.frame(start + 0.06)
+        late = r.frame(start + 0.5)
+        self.assertGreater(ink(early, 0, third), 20)          # 第一个词已经弹出
+        self.assertEqual(ink(early, img.width - third, img.width), 0)   # 末尾的词还没出现
+        self.assertGreater(ink(late, 0, third), 20)
+        self.assertGreater(ink(late, img.width - third, img.width), 20)
+
+    def test_kinetic_callout_flies_in(self):
+        acts = [{"t": 4.6, "do": "move", "point": [800, 450], "box": [700, 400, 200, 100], "selector": "#x"}]
+        r = self.make(acts)
+
+        def pill_center_y(t):
+            img = r.frame(t).crop((WIN_X, WIN_Y, WIN_X + WIN_W, WIN_Y + WIN_H)).convert("RGB")
+            px = img.load()
+            ys = [y for y in range(img.height) for x in range(img.width)
+                  if px[x, y][2] > 120 and px[x, y][1] > 50 and px[x, y][0] < 235]
+            return (sum(ys) / len(ys), len(ys)) if ys else (0.0, 0)
+
+        early_y, n1 = pill_center_y(4.6 + 0.3 + 0.24)         # 出现中：还偏低
+        late_y, n2 = pill_center_y(4.6 + 0.3 + 0.7)           # 落定
+        self.assertGreater(n1, 500)
+        self.assertGreater(n2, 500)
+        self.assertGreater(early_y, late_y + 2.0)
+
+    def test_kinetic_chapter_wipe_band(self):
+        r = self.make()
+        brand = (109, 94, 246)
+
+        def brand_count(img):
+            px = img.load()
+            return sum(1 for y in range(0, OUT_H, 4) for x in range(0, OUT_W, 4)
+                       if abs(px[x, y][0] - brand[0]) < 32 and abs(px[x, y][1] - brand[1]) < 32
+                       and abs(px[x, y][2] - brand[2]) < 32)
+
+        self.assertGreater(brand_count(r.frame(3.85)), 15000)       # 章节切换前的品牌色斜带
+        self.assertLess(brand_count(r.frame(3.5)), 2000)
+        self.assertLess(brand_count(r.frame(4.05)), 2000)
+        classic = Renderer(TIMELINE, self.frames, [], "en", self.cache)
+        self.assertLess(brand_count(classic.frame(3.85)), 2000)     # classic 不受影响
+
+    def test_kinetic_click_zoom_pulse(self):
+        acts = [{"t": 6.0, "do": "click", "point": [800, 450], "box": [700, 400, 200, 100], "selector": "#x"}]
+        r = self.make(acts)
+        base = r._camera(5.9)[2]
+        self.assertGreater(r._camera(6.18)[2], base + 0.02)          # 点击后短暂放大
+        self.assertAlmostEqual(r._camera(6.40)[2], base, places=3)   # 脉冲结束恢复
+        classic = Renderer(TIMELINE, self.frames, acts, "en", self.cache)
+        self.assertAlmostEqual(classic._camera(6.18)[2], classic._camera(5.9)[2], places=3)
 
 
 class ThemeAndSubtitleTest(unittest.TestCase):
