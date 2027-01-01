@@ -67,21 +67,27 @@ class NumbersTest(unittest.TestCase):
 
 
 class KeywordRuleTest(unittest.TestCase):
-    def test_muse_flaps_the_hook_and_glints_the_title(self):
+    def test_muse_flaps_both_keywords(self):
         for lang in ("zh", "en"):
             out = plan(lang)
-            self.assertEqual((effects(out, "intro"), effects(out, "outro")), (["flap"], ["glint"]), lang)
+            self.assertEqual((effects(out, "intro"), effects(out, "outro")), (["flap"], ["flap"]), lang)
 
     def test_long_hook_keyword_leaves_the_flap_for_the_title(self):
         sb, config = with_titles(hook="选模型，[无需反复纠结与猜测]。")
         out = plan(sb=sb, config=config)
         self.assertEqual((effects(out, "intro"), effects(out, "outro")), (["rise"], ["flap"]))
 
-    def test_number_keyword_counts_and_the_second_short_keyword_glints(self):
+    def test_number_keyword_counts_and_every_short_keyword_flaps(self):
         sb, config = with_titles(hook="[470+] 模型，[随便挑]，[放心用]。")
         out = plan(sb=sb, config=config)
-        self.assertEqual(effects(out, "intro"), ["count", "flap", "glint"])
+        self.assertEqual(effects(out, "intro"), ["count", "flap", "flap"])
         self.assertEqual(out["intro"]["keyword"][0]["numbers"], [[0, 3, 470]])
+
+    def test_glint_override_still_works(self):
+        sb = copy.deepcopy(SB)
+        sb["chapters"][0]["fx"] = {"keyword": "glint"}
+        out = plan(sb=sb)
+        self.assertEqual(effects(out, "intro"), ["glint"])
 
     def test_no_marked_keyword_adds_nothing(self):
         sb, config = with_titles(hook="选模型，不再靠猜。")

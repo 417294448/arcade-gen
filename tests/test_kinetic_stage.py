@@ -322,6 +322,45 @@ class KineticStageTest(unittest.TestCase):
         self.assertAlmostEqual(settled["front"]["d"], 0.0, places=2)
         self.assertAlmostEqual(settled["back"]["d"], 1.0, places=2)
 
+    def test_card_title_slides_and_number_pops(self):
+        p = card_params("zh", number=2, total=9, title="快速选型")
+        js = """() => ({
+          title: Array.from(document.querySelectorAll('.card-title .t')).map((e) =>
+            new DOMMatrixReadOnly(getComputedStyle(e).transform).e),
+          num: (() => { const m = new DOMMatrixReadOnly(getComputedStyle(document.querySelector('.num')).transform);
+                        return [m.a, m.f]; })(),
+        })"""
+        early = self.dom(p, 0.14, js)
+        self.assertEqual(len(early["title"]), 4)
+        self.assertLess(early["title"][0], -1)                 # 偶数位从左滑入
+        self.assertGreater(early["title"][1], 1)               # 奇数位从右滑入
+        self.assertLess(early["title"][2], -1)
+        self.assertGreater(early["title"][3], 1)
+        self.assertGreater(early["num"][0], 1.02)              # 编号块带放大弹出
+        self.assertGreater(early["num"][1], 0.5)
+        done = self.dom(p, 0.82, js)
+        for x in done["title"]:
+            self.assertAlmostEqual(x, 0.0, places=1)
+        self.assertAlmostEqual(done["num"][0], 1.0, places=2)
+        self.assertAlmostEqual(done["num"][1], 0.0, places=1)
+
+    def test_card_exit_is_directional(self):
+        p = card_params("zh", number=2, total=9, title="快速选型")
+        js = """() => {
+          const rule = new DOMMatrixReadOnly(getComputedStyle(document.querySelector('.card-title .rule')).transform);
+          const card = new DOMMatrixReadOnly(getComputedStyle(document.querySelector('.card')).transform);
+          return {ruleA: rule.a, cardA: card.a, cardF: card.f};
+        }"""
+        mid = self.dom(p, 1.12, js)                            # 退场 0.85–1.2
+        self.assertLess(mid["ruleA"], 0.95)                    # 细线从右往左收起
+        self.assertLess(mid["cardA"], 1.0)                     # 卡片轻微缩小上移
+        self.assertLess(mid["cardF"], -1.0)
+        settled = self.dom(p, 0.82, js)
+        self.assertAlmostEqual(settled["ruleA"], 1.0, places=1)
+        q = card_scene_params("zh", "dark", 6, 9, "深色模式")
+        rule_js = "() => new DOMMatrixReadOnly(getComputedStyle(document.querySelector('.face.back .rule')).transform).a"
+        self.assertLess(self.dom(q, 1.12, rule_js), 0.95)      # 翻转卡背面细线同样收起
+
     def test_card_flip_lang(self):
         js = """() => {
           const t = (sel) => document.querySelector(sel + ' .card-title');

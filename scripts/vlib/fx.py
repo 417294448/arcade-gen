@@ -86,8 +86,9 @@ def _switch_kind(callout, selectors):
     return "theme" if theme else "lang"
 
 
-def _keywords(text, lang, override, used, scene, warnings):
-    """One effect per [highlighted] segment; `used` carries the one-flap-per-video rule."""
+def _keywords(text, lang, override, scene, warnings):
+    """One effect per [highlighted] segment: integer -> count, short -> flap (every time), else rise.
+    `glint` stays available as an explicit override."""
     out = []
     for segment in (s for s, marked in marked_segments(text or "") if marked):
         found = numbers(segment)
@@ -100,10 +101,9 @@ def _keywords(text, lang, override, used, scene, warnings):
         elif found:
             effect = "count"
         elif short:
-            effect = "glint" if "flap" in used else "flap"
+            effect = "flap"
         else:
             effect = "rise"
-        used.add(effect)
         out.append({"effect": effect, "numbers": found if effect == "count" else []})
     return out
 
@@ -141,11 +141,11 @@ def plan(tl, storyboard, config, lang):
     chapters = {c["id"]: c for c in tl["chapters"]}
     first = tl["chapters"][0]
     glint = options.get("logo_glint", True) is not False
-    warnings, used = [], set()
+    warnings = []
 
     hook = first.get("hook", "")
     override = _dict(_dict(source.get(first["id"])).get("fx")).get("keyword", "auto")
-    intro = {"keyword": _keywords(hook, lang, override, used, "intro", warnings), "glint": False}
+    intro = {"keyword": _keywords(hook, lang, override, "intro", warnings), "glint": False}
     if glint and marks.get("intro"):
         m = marks["intro"]
         leave = m["hook_at"] - 0.5 if hook else m["rise_at"]
@@ -153,7 +153,7 @@ def plan(tl, storyboard, config, lang):
 
     end_card = config.get("end_card") or {}
     text = end_card.get(lang) or end_card.get("en") or {}
-    outro = {"keyword": _keywords(text.get("title", ""), lang, options.get("end_keyword", "auto"), used,
+    outro = {"keyword": _keywords(text.get("title", ""), lang, options.get("end_keyword", "auto"),
                                   "outro", warnings),
              "subtitle_numbers": numbers(str(text.get("subtitle") or "")), "glint": False}
     if glint and marks.get("outro"):

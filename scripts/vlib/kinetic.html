@@ -607,8 +607,18 @@
       const CARD_FX = S.fx || {};
       const entrance = CARD_FX.entrance || "plain";
       const card = el("div", "card");
-      const exit = () => tl.fromTo(card, { opacity: 1, y: 0 },
-        { opacity: 0, y: -24, duration: 0.35, ease: "kin.in" }, D - 0.35);
+      // Directional exit: the card lifts and shrinks slightly while the title rules wipe closed from
+      // the right (tl.to keeps the rule's current scaleX; a fromTo here would clobber its draw-in).
+      const exit = (rules) => {
+        const at = D - 0.35;
+        tl.fromTo(card, { opacity: 1, y: 0, scale: 1 },
+          { opacity: 0, y: -32, scale: 0.985, duration: 0.35, ease: "kin.in" }, at);
+        for (const rule of rules) {
+          if (!rule) continue;
+          tl.set(rule, { transformOrigin: "100% 50%" }, at);
+          tl.to(rule, { scaleX: 0, duration: 0.28, ease: "kin.in" }, at + 0.02);
+        }
+      };
       if (entrance === "flip-theme" || entrance === "flip-lang") {
         // Two full-page faces around (960, 118): see the flip timeline below. Both faces are laid
         // out and static inside — there is no rise or roll on a flip card.
@@ -629,7 +639,7 @@
           { scaleY: 1, filter: "brightness(1)", duration: 0.12, ease: "kin.out" }, 0.50);
         tl.fromTo(b.rule, { scaleX: 0 }, { scaleX: 1, duration: 0.28, ease: "kin.inOut" }, 0.62);
         if (b.tk.bars.length) highlight(tl, b.tk, 0.62, 0.28);
-        exit();
+        exit([b.rule]);
       } else {
         const roll = CARD_FX.number === "roll";
         const r = buildCardRow(card, { number: S.number, total: S.total, title: S.title || "", rule: true, roll });
@@ -644,10 +654,15 @@
           r.digits.forEach((d, i) => tl.fromTo(d.t, { yPercent: 100 }, { yPercent: 0, duration: 0.45, ease: "kin.out" }, i * 0.06));
         }
         tl.fromTo(r.tt, { yPercent: 110 }, { yPercent: 0, duration: 0.45, ease: "kin.out" }, 0.08);
-        rise(tl, r.tk.toks, 0.08, ZH ? 0.03 : 0.05, 0.55);
+        // Title tokens slide in from alternating sides of their masks; the number block pops out.
+        r.tk.toks.forEach((tk, i) => {
+          tl.fromTo(tk.t, { xPercent: i % 2 ? 110 : -110 },
+            { xPercent: 0, duration: 0.55, ease: "kin.out" }, 0.08 + i * (ZH ? 0.04 : 0.06));
+        });
+        tl.fromTo(r.num, { scale: 1.16, y: 10 }, { scale: 1, y: 0, duration: 0.5, ease: "kin.back" }, 0.04);
         tl.fromTo(r.rule, { scaleX: 0 }, { scaleX: 1, duration: 0.5, ease: "kin.inOut" }, 0.25);
         if (r.tk.bars.length) highlight(tl, r.tk, 0.25, 0.5);
-        exit();
+        exit([r.rule]);
       }
     } else if (S.mode === "intro") {
       const lock = M.logo_lock, hookAt = M.hook_at, riseAt = M.rise_at;
