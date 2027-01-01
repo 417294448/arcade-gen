@@ -13,7 +13,7 @@ venv/
 .env
 .env.*
 
-# vproduce per-project caches and renders (mirrored in projects/*/.gitignore)
+# ArcadeGen per-project caches and renders (directory name .vproduce kept for cache compatibility)
 .vproduce/
 out/
 *.log

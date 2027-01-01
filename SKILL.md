@@ -1,9 +1,9 @@
 ---
-name: vproduce
+name: arcadegen
 description: "Turn a real single-page web app at a local HTML path or an http(s) URL into a polished Arcade-style product demo video: 1920x1080 MP4 plus SRT subtitles, Chinese narration by default (English on request), smooth camera push-ins, synthetic cursor and click rings, chapter badges, callouts, three selectable effect styles (classic, or cinematic with an HTML motion-graphics logo sting, hook headline and bookend end card, or kinetic with GSAP kinetic typography, beat-snapped chapter cards, a motion-blurred glide camera and 60 fps delivery when the budget allows), dark or light brand theme, procedural music/SFX, and automated QA. Use when the user asks to record, script, produce, or refresh a product demo video, product tour, walkthrough, launch video, or Arcade-style screen recording from an HTML page or URL."
 ---
 
-# vproduce — Arcade-style product demo videos
+# ArcadeGen — Arcade-style product demo videos
 
 Produce an Arcade-style 1920×1080 product demo video (Chinese by default; English only when the user asks) from a **real** page. The pipeline scripts the app, captures true 2× frames (3200×1800), draws the cursor / camera / callouts / subtitles in post, mixes narration and procedural music, encodes an MP4, and runs acceptance checks.
 
@@ -18,7 +18,7 @@ Produce an Arcade-style 1920×1080 product demo video (Chinese by default; Engli
 ## Skill layout
 
 ```
-vproduce/
+ArcadeGen/
 ├── SKILL.md
 ├── scripts/
 │   ├── build.py          one command: voice → timeline → preview → record → sound → compose

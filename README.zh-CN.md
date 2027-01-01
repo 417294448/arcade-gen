@@ -1,10 +1,10 @@
-# arcade-gen · vproduce
+# ArcadeGen
 
 [English](README.md) · **简体中文**
 
 > 面向真实网页的 **Arcade 风格产品演示视频** 自动化生产管线 —— 从一个可访问的网页出发，产出带旁白、动态图形与自动质量验收的 1080p 成片。
 
-`vproduce` 以 Claude Code 技能的形式分发，但每个阶段都是独立的 Python CLI。它在无头 Chromium 中**真实操作**单页应用（本地 HTML 或 `http(s)://` URL），以 2 倍分辨率采集页面帧，再在后处理中合成光标、镜头运动、胶囊标注、字幕、章节卡与动效场景。**页面从不造假**：点击、滚动、输入、上传都发生在真实 DOM 上。
+`ArcadeGen` 以 Claude Code 技能的形式分发，但每个阶段都是独立的 Python CLI。它在无头 Chromium 中**真实操作**单页应用（本地 HTML 或 `http(s)://` URL），以 2 倍分辨率采集页面帧，再在后处理中合成光标、镜头运动、胶囊标注、字幕、章节卡与动效场景。**页面从不造假**：点击、滚动、输入、上传都发生在真实 DOM 上。
 
 ---
 
@@ -105,7 +105,7 @@ python scripts/build.py --project <project> --url https://example.com/app  # 单
 ## 仓库结构
 
 ```
-arcade-gen/
+ArcadeGen/
 ├── SKILL.md                  技能入口：完整工作流与创作指南
 ├── scripts/
 │   ├── build.py              voice → timeline → preview → record → sound → compose

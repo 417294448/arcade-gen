@@ -1,10 +1,10 @@
-# arcade-gen · vproduce
+# ArcadeGen
 
 **English** · [简体中文](README.zh-CN.md)
 
 > An automated video-production pipeline for **Arcade-style product demo videos** — from a real web page to a broadcast-ready 1080p MP4 with narration, motion graphics and automated QA.
 
-`vproduce` is packaged as a Claude Code skill, but every stage is a plain Python CLI. It drives a **real** single-page web app (local HTML or `http(s)://` URL) in headless Chromium, captures true 2× frames, and composites the synthetic cursor, camera moves, callouts, subtitles, chapter cards and motion-graphics scenes in post. The page is never mocked: clicks, scrolls, typing and uploads all happen on the live DOM.
+`ArcadeGen` is packaged as a Claude Code skill, but every stage is a plain Python CLI. It drives a **real** single-page web app (local HTML or `http(s)://` URL) in headless Chromium, captures true 2× frames, and composites the synthetic cursor, camera moves, callouts, subtitles, chapter cards and motion-graphics scenes in post. The page is never mocked: clicks, scrolls, typing and uploads all happen on the live DOM.
 
 ---
 
@@ -106,7 +106,7 @@ All styles share the same recording, cursor, subtitle, theme, cache and QA machi
 ## Repository layout
 
 ```
-arcade-gen/
+ArcadeGen/
 ├── SKILL.md                  Claude Code skill definition and full authoring guide
 ├── scripts/
 │   ├── build.py              voice → timeline → preview → record → sound → compose

@@ -2,7 +2,7 @@
 
 ## End-to-end runbook
 
-The complete flow, in order. `<skill>` is this `vproduce/` directory and `<project>` is the project directory holding `project.json`, `storyboard.json`, `source/` and `out/`.
+The complete flow, in order. `<skill>` is this `ArcadeGen/` directory and `<project>` is the project directory holding `project.json`, `storyboard.json`, `source/` and `out/`.
 
 1. **Verify the toolchain.**
    ```powershell

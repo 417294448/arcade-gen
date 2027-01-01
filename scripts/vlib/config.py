@@ -1,4 +1,4 @@
-"""Load per-project settings for the vproduce pipeline.
+"""Load per-project settings for the ArcadeGen pipeline.
 
 A project directory contains:
   project.json      branding, paths and QA settings (optional; defaults below)
