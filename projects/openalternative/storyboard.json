@@ -1,0 +1,180 @@
+{
+  "chapters": [
+    {
+      "id": "intro",
+      "badge": {"en": "", "zh": ""},
+      "callout": {"en": "", "zh": ""},
+      "lines": [
+        {"en": {"text": "Every proprietary tool has an open source twin."}, "zh": {"text": "每个闭源工具，都有开源替代品。"}},
+        {"en": {"text": "This is OpenAlternative."}, "zh": {"text": "这就是 OpenAlternative。", "tts": "这就是 Open Alternative。"}}
+      ],
+      "steps": []
+    },
+    {
+      "id": "hero",
+      "badge": {"en": "Overview", "zh": "概览"},
+      "callout": {"en": "Curated directory", "zh": "精选开源目录"},
+      "lines": [
+        {"en": {"text": "Over one million users replaced proprietary tools with open source."}, "zh": {"text": "超过一百万用户，已用开源软件替代闭源工具。"}}
+      ],
+      "steps": [
+        {"line": 0, "delay": 0.1, "do": "camera", "selector": "h1", "scale": 1.35},
+        {"line": 0, "delay": 0.9, "do": "move", "selector": "button:has-text(\"Subscribe\")"},
+        {"line": -1, "delay": 0.0, "do": "camera", "selector": "full"}
+      ]
+    },
+    {
+      "id": "search",
+      "badge": {"en": "Search", "zh": "搜索"},
+      "callout": {"en": "Instant search", "zh": "即时搜索"},
+      "lines": [
+        {"en": {"text": "Search any tool, like Notion."}, "zh": {"text": "搜索任意工具，比如 Notion。"}},
+        {"en": {"text": "Open source matches appear instantly."}, "zh": {"text": "开源替代方案，即刻呈现。"}}
+      ],
+      "steps": [
+        {"line": 0, "delay": 0.2, "do": "click", "selector": "header button[aria-label=\"Search\"]"},
+        {"line": 0, "delay": 0.6, "do": "camera", "selector": "[role=\"dialog\"]", "scale": 1.6},
+        {"line": 0, "delay": 1.2, "do": "type", "text": "notion"},
+        {"line": 1, "delay": 0.25, "do": "move", "selector": "[role=\"dialog\"]"},
+        {"line": -1, "delay": 0.05, "do": "key", "key": "Escape"},
+        {"line": -1, "delay": 0.4, "do": "camera", "selector": "full"}
+      ]
+    },
+    {
+      "id": "filters",
+      "badge": {"en": "Filters", "zh": "筛选"},
+      "callout": {"en": "Filter by license", "zh": "按许可证筛选"},
+      "lines": [
+        {"en": {"text": "Filter by alternative, category, or license."}, "zh": {"text": "按原工具、分类或许可证筛选。"}},
+        {"en": {"text": "Pick MIT, and the list updates at once."}, "zh": {"text": "勾选 MIT，列表立刻更新。"}}
+      ],
+      "steps": [
+        {"line": 0, "delay": 0.05, "do": "scroll", "selector": "#tools"},
+        {"line": 0, "delay": 0.9, "do": "click", "selector": "button:has-text(\"Filters\")"},
+        {"line": 0, "delay": 1.25, "do": "camera", "selector": "div.grid:has([cmdk-root])", "scale": 1.45},
+        {"line": 1, "delay": 0.25, "do": "click", "selector": "[cmdk-item][data-value=\"mit\"]"},
+        {"line": 1, "delay": 0.85, "do": "click", "selector": "button:has-text(\"Filters\")"},
+        {"line": 1, "delay": 1.25, "do": "camera", "selector": "#tools a[href=\"/openseo\"]", "scale": 1.5},
+        {"line": -1, "delay": 0.0, "do": "restore", "selector": "button:has-text(\"Clear all\")"},
+        {"line": -1, "delay": 0.25, "do": "camera", "selector": "full"}
+      ]
+    },
+    {
+      "id": "dark",
+      "badge": {"en": "Dark mode", "zh": "深色模式"},
+      "callout": {"en": "Light ↔ Dark", "zh": "浅色 ↔ 深色"},
+      "lines": [
+        {"en": {"text": "Prefer dark mode? Switch in one click."}, "zh": {"text": "喜欢深色模式？一键切换。"}},
+        {"en": {"text": "Easy on the eyes, day or night."}, "zh": {"text": "白天黑夜，看着都舒服。"}}
+      ],
+      "steps": [
+        {"line": 0, "delay": 0.15, "do": "click", "selector": "header button[aria-label=\"Toggle theme\"]"},
+        {"line": 0, "delay": 0.5, "do": "camera", "selector": "[role=\"menu\"]", "scale": 1.8},
+        {"line": 0, "delay": 1.05, "do": "click", "selector": "[role=\"menuitem\"]:has-text(\"Dark\")"},
+        {"line": 0, "delay": 1.4, "do": "camera", "selector": "full"},
+        {"line": 1, "delay": 0.0, "do": "scroll", "selector": "header"},
+        {"line": 1, "delay": 0.85, "do": "camera", "selector": "h1", "scale": 1.35},
+        {"line": -1, "delay": 0.0, "do": "camera", "selector": "full"},
+        {"line": -1, "delay": 0.3, "do": "click", "selector": "header button[aria-label=\"Toggle theme\"]"},
+        {"line": -1, "delay": 0.65, "do": "click", "selector": "[role=\"menuitem\"]:has-text(\"Light\")"}
+      ]
+    },
+    {
+      "id": "tool",
+      "badge": {"en": "Tool pages", "zh": "工具详情"},
+      "callout": {"en": "Stars · license · repo", "zh": "星标 · 许可证 · 仓库"},
+      "lines": [
+        {"en": {"text": "Open any tool, like Firecrawl."}, "zh": {"text": "点开任意工具，比如 Firecrawl。"}},
+        {"en": {"text": "Stars, license, and live project stats."}, "zh": {"text": "星标、许可证、仓库动态，一目了然。"}}
+      ],
+      "steps": [
+        {"line": 0, "delay": 0.1, "do": "scroll", "selector": "#tools"},
+        {"line": 0, "delay": 0.95, "do": "click", "selector": "a[href=\"/firecrawl\"]"},
+        {"line": 0, "delay": 2.0, "do": "camera", "selector": "h1", "scale": 1.6},
+        {"line": 1, "delay": 0.25, "do": "camera", "selector": "div.transition:has(a[href=\"https://github.com/firecrawl/firecrawl\"]):visible", "scale": 1.7},
+        {"line": -1, "delay": 0.0, "do": "camera", "selector": "full"}
+      ]
+    },
+    {
+      "id": "alternatives",
+      "badge": {"en": "Alternatives", "zh": "替代目录"},
+      "callout": {"en": "Browse by app", "zh": "按应用浏览"},
+      "lines": [
+        {"en": {"text": "Browse every popular app in one directory."}, "zh": {"text": "热门软件，尽在替代目录。"}},
+        {"en": {"text": "Find open source picks for each one."}, "zh": {"text": "每款应用，都有开源之选。"}}
+      ],
+      "steps": [
+        {"line": 0, "delay": 0.15, "do": "click", "selector": "header a[href=\"/alternatives\"]:visible"},
+        {"line": 0, "delay": 1.15, "do": "camera", "selector": "h1", "scale": 1.35},
+        {"line": 1, "delay": 0.2, "do": "camera", "selector": "full"},
+        {"line": 1, "delay": 0.5, "do": "move", "selector": "a[href=\"/alternatives/claude\"]"},
+        {"line": -1, "delay": 0.0, "do": "camera", "selector": "full"}
+      ]
+    },
+    {
+      "id": "notion",
+      "badge": {"en": "Compare", "zh": "对比"},
+      "callout": {"en": "Ranked picks", "zh": "排行对比"},
+      "lines": [
+        {"en": {"text": "Search Notion, and open its page."}, "zh": {"text": "搜索 Notion，打开它的专属页面。"}},
+        {"en": {"text": "Compare ranked open source alternatives."}, "zh": {"text": "开源替代品排行，一目了然。"}}
+      ],
+      "steps": [
+        {"line": 0, "delay": 0.15, "do": "click", "selector": "input[placeholder=\"Search alternatives…\"]"},
+        {"line": 0, "delay": 0.55, "do": "type", "text": "notion"},
+        {"line": 0, "delay": 1.15, "do": "camera", "selector": "a[href=\"/alternatives/notion\"]", "scale": 1.8},
+        {"line": 0, "delay": 1.7, "do": "click", "selector": "a[href=\"/alternatives/notion\"]"},
+        {"line": 1, "delay": 0.3, "do": "camera", "selector": "h1", "scale": 1.45},
+        {"line": 1, "delay": 1.25, "do": "camera", "selector": "h2:has-text(\"Macro Docs\")", "scale": 1.9},
+        {"line": -1, "delay": 0.0, "do": "camera", "selector": "full"}
+      ]
+    },
+    {
+      "id": "categories",
+      "badge": {"en": "Categories", "zh": "分类"},
+      "callout": {"en": "Explore by topic", "zh": "按主题探索"},
+      "lines": [
+        {"en": {"text": "Explore tools by category."}, "zh": {"text": "按分类浏览开源工具。"}},
+        {"en": {"text": "Every workflow has its own corner."}, "zh": {"text": "每个场景，都有专属入口。"}}
+      ],
+      "steps": [
+        {"line": 0, "delay": 0.15, "do": "click", "selector": "header a[href=\"/categories\"]:visible"},
+        {"line": 0, "delay": 1.15, "do": "camera", "selector": "h1", "scale": 1.35},
+        {"line": 1, "delay": 0.15, "do": "camera", "selector": ".columns-3xs > div:first-child", "scale": 1.7},
+        {"line": 1, "delay": 0.75, "do": "move", "selector": "a[href=\"/categories/ai-machine-learning\"]"},
+        {"line": -1, "delay": 0.0, "do": "camera", "selector": "full"}
+      ]
+    },
+    {
+      "id": "trending",
+      "badge": {"en": "Collections", "zh": "合集"},
+      "callout": {"en": "Trending now", "zh": "当下热门"},
+      "lines": [
+        {"en": {"text": "Curated collections surface what's trending."}, "zh": {"text": "精选合集，发现当下热门项目。"}},
+        {"en": {"text": "GitHub stars, growth, and fresh releases."}, "zh": {"text": "GitHub 星标与增长，一目了然。"}}
+      ],
+      "steps": [
+        {"line": 0, "delay": 0.15, "do": "click", "selector": "header button:has-text(\"Collections\")"},
+        {"line": 0, "delay": 0.55, "do": "camera", "selector": "nav[data-side=\"bottom\"]", "scale": 1.5},
+        {"line": 0, "delay": 1.15, "do": "click", "selector": "nav[data-side=\"bottom\"] a[href=\"/collections/trending\"]"},
+        {"line": 0, "delay": 1.35, "do": "camera", "selector": "full"},
+        {"line": 1, "delay": 0.15, "do": "camera", "selector": "full"},
+        {"line": 1, "delay": 0.3, "do": "scroll", "selector": "input[placeholder^=\"Search trending\"]"},
+        {"line": 1, "delay": 1.1, "do": "camera", "selector": "div.transition:has(a[href=\"/nod\"]):visible", "scale": 1.55},
+        {"line": -1, "delay": 0.0, "do": "camera", "selector": "full"}
+      ]
+    },
+    {
+      "id": "outro",
+      "badge": {"en": "", "zh": ""},
+      "callout": {"en": "", "zh": ""},
+      "lines": [
+        {"en": {"text": "Thousands of open source tools, one place to find them."}, "zh": {"text": "海量开源工具，一站发现。"}},
+        {"en": {"text": "OpenAlternative. Find your next tool."}, "zh": {"text": "OpenAlternative，找到你的下一个工具。", "tts": "Open Alternative，找到你的下一个工具。"}}
+      ],
+      "steps": [
+        {"line": 0, "delay": 0.0, "do": "camera", "selector": "full"}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,800 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<!-- Kinetic motion graphics. Rendered on a transparent 1920x1080 page; Python inlines GSAP and
+     injects window.STAGE, awaits window.ready, then calls window.seek(t) per frame and screenshots.
+     Every frame is a pure function of t so any frame can be rendered in any order: the DOM and all
+     tweens are built once into one paused timeline and window.seek only sets tl.totalTime(t, true)
+     plus the deterministic derived(t) (card flips, counting and URL typing). -->
+<style>
+/*__FONTS__*/
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: transparent; }
+  body { color: var(--fg); -webkit-font-smoothing: antialiased; text-rendering: geometricPrecision; }
+  .zh { font-family: "Noto Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", sans-serif; }
+  .en { font-family: Inter, "Segoe UI", sans-serif; }
+
+  /* Text: a line sits in a centred full-width wrap; each word/character in an overflow-hidden mask. */
+  .wrap { position: absolute; left: 0; top: 0; width: 1920px; white-space: nowrap; line-height: 0; text-align: center;
+          transform: translateY(-50%); }
+  .line { position: relative; display: inline-block; vertical-align: top; white-space: nowrap; line-height: 0; }
+  .line.plain { line-height: 1.2; }
+  .m { display: inline-block; vertical-align: top; overflow: hidden; line-height: 1.2; white-space: pre; }
+  .t { display: inline-block; white-space: pre; }
+  .hl { position: relative; display: inline-block; vertical-align: top; isolation: isolate; }
+  .hl .bar { position: absolute; left: -0.14em; right: -0.14em; top: 0.1em; bottom: 0.04em; z-index: -1;
+             background: var(--brand); border-radius: 0.1em; transform-origin: left center; transform: scaleX(0); }
+  /* Scene effects: flip cells keep the target glyph's width, count cells the final value's width. */
+  .flap { display: inline-block; text-align: center; transform-origin: 50% 50%; }
+  .count { display: inline-block; text-align: right; font-variant-numeric: tabular-nums; }
+  /* Sheen: a soft white band tilted 20 degrees sweeping across the logo and the highlight bar. */
+  .sheen { position: absolute; inset: 0; overflow: hidden; -webkit-mask-size: 100% 100%; mask-size: 100% 100%;
+           -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; }
+  .sheen .band, .bar-sheen .band { position: absolute; left: 0; top: -50%; width: 35%; height: 200%;
+    background: linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.5) 50%, rgba(255,255,255,0) 100%);
+    transform-origin: 50% 50%; }
+  .sheen-text { position: absolute; left: 0; top: 0; white-space: pre; line-height: 1.2; color: transparent;
+    -webkit-text-fill-color: transparent; background-repeat: no-repeat; background-size: 35% 100%;
+    background-image: linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.5) 50%, rgba(255,255,255,0) 100%);
+    -webkit-background-clip: text; background-clip: text; }
+  .bar-sheen { position: absolute; left: -0.14em; right: -0.14em; top: 0.1em; bottom: 0.04em; z-index: -1;
+               display: none; overflow: hidden; border-radius: 0.1em; mix-blend-mode: screen; }
+  .bar-sheen .band { background: linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.45) 50%, rgba(255,255,255,0) 100%); }
+  .headline, .word { font-weight: 700; letter-spacing: -0.01em; color: var(--fg); }
+  .sub { font-weight: 500; color: var(--fg2); }
+  .url { font-weight: 600; color: var(--fg); letter-spacing: 0.01em; }
+  .rule { position: absolute; left: 0; right: 0; bottom: 0.04em; height: 3px; border-radius: 2px; background: var(--brand);
+          transform-origin: left center; transform: scaleX(0); }
+
+  /* Logo block: anchor at (960, cy), exit wrapper (opacity/y/blur), push wrapper (slow scale). */
+  .lg { position: absolute; width: 0; height: 0; }
+  .lg-exit, .lg-push { position: absolute; left: 0; top: 0; line-height: 0; }
+  .svgbox { position: absolute; inset: 0; }
+  .lg-wipe { position: absolute; inset: 0; --p: -10;
+             -webkit-mask-image: linear-gradient(90deg, #000 calc(var(--p) * 1% - 22%), transparent calc(var(--p) * 1%));
+             mask-image: linear-gradient(90deg, #000 calc(var(--p) * 1% - 22%), transparent calc(var(--p) * 1%)); }
+  .lg-drift, .bm-img { position: absolute; inset: 0; }
+  .bm-img { background-size: 100% 100%; background-repeat: no-repeat; -webkit-mask-size: 100% 100%; -webkit-mask-repeat: no-repeat; }
+
+  /* Outro bookend extras. */
+  .ring { position: absolute; left: 50%; box-sizing: border-box; border-radius: 50%; border: 3px solid var(--brand);
+          opacity: 0; transform: translate(-50%, -50%); }
+  .legal { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); width: 1500px; text-align: center;
+           font-size: 14px; line-height: 1.4; color: var(--fg2); opacity: 0; }
+
+  /* Chapter card: number / total + title on one row centred at y = 118. */
+  .card { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+  .card-row { position: absolute; left: 50%; top: 118px; display: flex; align-items: center; white-space: nowrap;
+              line-height: 0; transform: translate(-50%, -50%); }
+  .num { font-family: Inter, "Segoe UI", sans-serif; font-weight: 700; font-size: 64px; color: var(--brand);
+         font-variant-numeric: tabular-nums; line-height: 0; white-space: pre; }
+  .total { font-family: Inter, "Segoe UI", sans-serif; font-weight: 600; font-size: 30px; color: var(--fg2);
+           line-height: 0; white-space: pre; }
+  .card-title { position: relative; margin-left: 28px; font-weight: 600; font-size: 56px; color: var(--fg);
+                line-height: 0; white-space: nowrap; }
+  .card-title .rule { height: 4px; bottom: 0.01em; }
+  /* Number roll: a digit mask tall as one line around a column of two digits (previous, current). */
+  .roll-mask { height: 1.2em; }
+  .roll { display: block; }
+  .roll .t { display: block; line-height: 1.2; }
+  /* Flip cards: two full-page faces turning around the card row (y = 118); the theme plate is the
+     negated theme (fg plate, bg text) while the number keeps the brand colour. */
+  .face { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 960px 118px; }
+  .face.front.theme .card-row { background: var(--fg); color: var(--bg); padding: 16px 36px; border-radius: 16px; }
+  .face.front.theme .card-title, .face.front.theme .total { color: var(--bg); }
+</style>
+<script>/*__GSAP__*/</script>
+<script>/*__STAGE__*/</script>
+</head>
+<body>
+<script>
+(() => {
+  const S = window.STAGE;
+  const C = S.colors;
+  const M = S.marks || {};
+  const ZH = S.lang === "zh";
+  const TYPE_CPS = 28;        // outro URL typing speed, characters per second
+
+  document.body.className = ZH ? "zh" : "en";
+  for (const [k, v] of Object.entries(C)) document.documentElement.style.setProperty(`--${k}`, v);
+
+  // ---- GSAP setup --------------------------------------------------------------------------
+  gsap.registerPlugin(CustomEase, DrawSVGPlugin);
+  gsap.ticker.lagSmoothing(0);
+  gsap.globalTimeline.pause();
+  // 2D transforms only: translate3d promotes moving text to compositor layers whose cached rasters
+  // differ between seek orders, which would make frame pixels depend on the visit history.
+  gsap.defaults({ force3D: false });
+  // The kinetic curve set (mirrors vlib/motion.py).
+  CustomEase.create("kin.out", "0.16,1,0.3,1");
+  CustomEase.create("kin.soft", "0.22,1,0.36,1");
+  CustomEase.create("kin.inOut", "0.87,0,0.13,1");
+  CustomEase.create("kin.in", "0.7,0,0.84,0");
+  CustomEase.create("kin.back", "0.34,1.36,0.64,1");
+  const EASE_IN = gsap.parseEase("kin.in"), EASE_OUT = gsap.parseEase("kin.out");
+  const EASE_INOUT = gsap.parseEase("kin.inOut");
+  const sheens = [];                                   // one scene per page, filled once in build()
+
+  // ---- builders ----------------------------------------------------------------------------
+  const el = (tag, cls, parent) => { const e = document.createElement(tag); if (cls) e.className = cls; (parent || document.body).appendChild(e); return e; };
+
+  function segments(text) {          // "[keyword]" markup -> [{text, hl}]
+    const out = []; let buf = "", hl = false;
+    for (const ch of text || "") {
+      if (ch === "[" || ch === "]") { if (buf) out.push({ text: buf, hl }); buf = ""; hl = ch === "["; }
+      else buf += ch;
+    }
+    if (buf) out.push({ text: buf, hl });
+    return out;
+  }
+
+  // Latin words stay whole, CJK characters animate one by one, spaces are kept as their own tokens.
+  // A thousands-grouped integer stays in one token so a counter never splits at the comma.
+  const TOKEN = /\d{1,3}(?:,\d{3})+|[A-Za-z0-9][A-Za-z0-9'’+.\-]*|\s+|./gu;
+
+  // Deterministic mixing of integers: transition cards and nothing else, never Math.random.
+  function hash(i, f) {
+    let h = Math.imul(i + 1, 0x9E3779B1) ^ Math.imul(f + 1, 0x85EBCA6B);
+    h = Math.imul(h ^ (h >>> 15), 0x2C1B3C6D);
+    h ^= h >>> 12;
+    h = Math.imul(h, 0x297A2D39);
+    h ^= h >>> 15;
+    return h >>> 0;
+  }
+
+  // Counters format with thousands separators exactly when their final text has them.
+  const formatter = (final) => final.includes(",")
+    ? (v) => String(v).replace(/\B(?=(\d{3})+(?!\d))/g, ",") : (v) => String(v);
+
+  // Split text into plain and counted runs; `nums` are [start, end, value] code point offsets.
+  function splitNumbers(text, nums) {
+    const cps = Array.from(text);
+    const out = [];
+    let at = 0;
+    for (const [s, e, value] of nums) {
+      if (s > at) out.push({ text: cps.slice(at, s).join("") });
+      const final = cps.slice(s, e).join("");
+      out.push({ num: value, final, fmt: formatter(final) });
+      at = e;
+    }
+    if (at < cps.length) out.push({ text: cps.slice(at).join("") });
+    return out;
+  }
+
+  // Transition cards come from the line itself: unique non-space, non-punctuation characters
+  // (Latin letters and digits in English), never the target glyph or the previous card.
+  const CARD_PUNCT = /[\s\p{P}\p{S}]/u;
+  function cardPool(text) {
+    const seen = new Set(), out = [];
+    for (const ch of Array.from(text)) {
+      if (ZH ? CARD_PUNCT.test(ch) : !/^[A-Za-z0-9]$/.test(ch)) continue;
+      if (!seen.has(ch)) { seen.add(ch); out.push(ch); }
+    }
+    return out;
+  }
+  function pickCard(i, k, pool, avoid) {
+    const ok = pool.filter((ch) => !avoid.includes(ch));
+    return ok.length ? ok[hash(i, k) % ok.length] : null;
+  }
+
+  // Natural width of one glyph at the line's final font.
+  function measureChar(line, ch) {
+    const s = document.createElement("span");
+    Object.assign(s.style, { position: "absolute", visibility: "hidden", whiteSpace: "pre", left: "0", top: "0" });
+    s.textContent = ch;
+    line.appendChild(s);
+    const w = s.getBoundingClientRect().width;
+    s.remove();
+    return w;
+  }
+
+  // Masked tokens: each word/CJK character sits in an overflow-hidden mask (.m) around a movable .t.
+  // Highlight segments wrap their tokens in one .hl with a .bar behind them. `fx` is the segment
+  // plan from S.fx.keyword: "flap" turns every non-space character into a flip cell (.flap), and
+  // "count" wraps the planned integers in counter cells (.count) inside their tokens.
+  function tokens(text, parent, fx) {
+    const out = { toks: [], bars: [], hlToks: [], flaps: [], counts: [], glints: [], segs: [] };
+    let hlIndex = 0;
+    for (const seg of segments(text)) {
+      const plan = seg.hl ? (fx[hlIndex++] || { effect: "rise", numbers: [] }) : {};
+      const host = seg.hl ? el("span", "hl", parent) : parent;
+      if (seg.hl) out.bars.push(el("span", "bar", host));
+      if (plan.effect === "glint") {
+        const sheen = el("span", "bar-sheen", host);
+        out.glints.push({ el: sheen, band: el("span", "band", sheen) });
+      }
+      if (plan.effect === "flap") {
+        const cells = [];
+        const firstTok = out.toks.length;
+        let ci = 0;
+        for (const ch of Array.from(seg.text)) {
+          const m = el("span", "m", host), t = el("span", "t", m);
+          t.textContent = ch;
+          if (/^\s$/.test(ch)) continue;
+          t.classList.add("flap");
+          const tok = { m, t, host, index: out.toks.length, flap: true };
+          out.toks.push(tok); out.hlToks.push(tok);
+          const cell = { t, target: ch, i: ci++ };
+          cells.push(cell); out.flaps.push(cell);
+        }
+        out.segs.push({ firstTok, cells });
+      } else {
+        const nums = plan.effect === "count" ? plan.numbers || [] : [];
+        const cps = Array.from(seg.text);
+        const own = new Array(cps.length).fill(-1);
+        nums.forEach(([s, e], k) => { for (let j = s; j < e && j < own.length; j++) own[j] = k; });
+        const utf2cp = [];                              // UTF-16 index -> code point index in seg.text
+        let cp = 0;
+        for (const ch of cps) { for (let k = 0; k < ch.length; k++) utf2cp.push(cp); cp++; }
+        utf2cp.push(cp);
+        for (const match of seg.text.matchAll(TOKEN)) {
+          const piece = match[0];
+          const m = el("span", "m", host), t = el("span", "t", m);
+          if (/^\s+$/.test(piece)) { t.textContent = piece; continue; }
+          const tok = { m, t, host, index: out.toks.length };
+          out.toks.push(tok); out.hlToks.push(tok);
+          if (!nums.length) { t.textContent = piece; continue; }
+          // A token holding a counted integer splits into plain text and .count cells.
+          const start = utf2cp[match.index];
+          let cur = -1, buf = "";
+          const flush = () => {
+            if (!buf) return;
+            if (cur >= 0) {
+              const cell = el("span", "count", t);
+              cell.textContent = buf;
+              const entry = { el: cell, value: nums[cur][2], final: buf, fmt: formatter(buf), tok };
+              out.counts.push(entry);
+            } else t.appendChild(document.createTextNode(buf));
+            buf = "";
+          };
+          Array.from(piece).forEach((ch, k) => {
+            const k2 = own[start + k];
+            if (k2 !== cur) { flush(); cur = k2; }
+            buf += ch;
+          });
+          flush();
+        }
+      }
+    }
+    return out;
+  }
+
+  // Shrink the font in 2 px steps until the line fits maxW (or reaches `min`).
+  function fitWidth(line, maxW, min) {
+    let size = parseFloat(line.style.fontSize);
+    while (line.offsetWidth > maxW && size > min) { size -= 2; line.style.fontSize = `${size}px`; }
+    return size;
+  }
+
+  // Cells keep the width of their final glyph (fit after fitWidth) so swapping glyphs never reflows
+  // the centred line sideways. Flap cells also pre-measure their transition cards' scaleX.
+  function settleFlaps(tk, text) {
+    if (!tk.flaps.length) return;
+    const pool = cardPool(text.replace(/[[\]]/g, ""));
+    for (const cell of tk.flaps) {
+      const w = cell.t.getBoundingClientRect().width;
+      cell.t.style.width = `${w}px`;
+      cell.t1 = pickCard(cell.i, 0, pool, [cell.target]);
+      cell.t2 = cell.t1 == null ? null : pickCard(cell.i, 1, pool, [cell.target, cell.t1]);
+      cell.sx = {};
+      for (const ch of [cell.t1, cell.t2]) {
+        if (ch == null || ch in cell.sx) continue;
+        const cw = measureChar(tk.line, ch);
+        cell.sx[ch] = cw > w ? Math.max(0.05, w / cw) : 1;
+      }
+    }
+  }
+
+  function maskedLineIn(text, cls, size, maxW, min, parent, fx) {
+    const line = el("div", `line ${cls}`, parent);
+    line.style.fontSize = `${size}px`;
+    const tk = tokens(text, line, fx || []);
+    fitWidth(line, maxW, min);
+    for (const c of tk.counts) c.el.style.width = `${c.el.getBoundingClientRect().width}px`;
+    // The bar sheen stays display:none until its window, so measure it shown (layout is otherwise
+    // zero and the band would never move).
+    for (const g of tk.glints) {
+      g.el.style.display = "block";
+      g.w = g.el.offsetWidth; g.slant = g.el.offsetHeight;
+      g.el.style.display = "";
+    }
+    tk.line = line;
+    settleFlaps(tk, text);
+    return tk;
+  }
+
+  // Centred masked line with its vertical centre at cy.
+  function maskedLine(text, cls, size, maxW, min, cy, parent, fx) {
+    const wrap = el("div", "wrap", parent);
+    wrap.style.top = `${cy}px`;
+    const h = maskedLineIn(text, cls, size, maxW, min, wrap, fx);
+    h.wrap = wrap;
+    return h;
+  }
+
+  // Plain (unmasked) centred line that fades in as a whole; `numbers` become counter cells.
+  function plainLine(text, cls, size, maxW, min, cy, parent, numbers) {
+    const wrap = el("div", "wrap", parent);
+    wrap.style.top = `${cy}px`;
+    const line = el("div", `line plain ${cls}`, wrap);
+    line.style.fontSize = `${size}px`;
+    const counts = [];
+    if (numbers && numbers.length) {
+      for (const run of splitNumbers(text, numbers)) {
+        if (run.final == null) { line.appendChild(document.createTextNode(run.text)); continue; }
+        const c = el("span", "count", line);
+        c.textContent = run.final;
+        counts.push({ el: c, value: run.num, final: run.final, fmt: run.fmt });
+      }
+    } else line.textContent = text;
+    fitWidth(line, maxW, min);
+    for (const c of counts) c.el.style.width = `${c.el.getBoundingClientRect().width}px`;
+    return { wrap, line, counts };
+  }
+
+  // URL line typed character by character in derived(t): every character is its own span, plus a
+  // brand underline whose end follows the glyphs typed so far (see derived).
+  function typedLine(text, cls, size, maxW, min, cy, parent) {
+    const wrap = el("div", "wrap", parent);
+    wrap.style.top = `${cy}px`;
+    const line = el("div", `line plain ${cls}`, wrap);
+    line.style.fontSize = `${size}px`;
+    const chars = [];
+    for (const ch of Array.from(text)) {
+      const c = el("span", "c", line);
+      c.textContent = ch;
+      c.style.opacity = "0";
+      chars.push(c);
+    }
+    const rule = el("div", "rule", line);
+    fitWidth(line, maxW, min);
+    const ends = chars.map((c) => c.offsetLeft + c.offsetWidth);
+    return { wrap, line, rule, chars, ends, width: line.offsetWidth || 1 };
+  }
+
+  // ---- shared motion -----------------------------------------------------------------------
+  // Tokens rise out of their masks (yPercent 110 -> 0). Flap cells appear in place instead and
+  // still count in the stagger order.
+  function rise(tl, toks, at, stagger, dur) {
+    toks.forEach((tk, i) => {
+      if (tk.flap) return;
+      tl.fromTo(tk.t, { yPercent: 110 }, { yPercent: 0, duration: dur, ease: "kin.out" }, at + i * stagger);
+    });
+  }
+
+  // Hero headline stagger: zh 0.04 / en 0.06 scaled down for long lines.
+  const heroStagger = (n) => (ZH ? 0.04 : 0.06) * Math.min(1, 14 / Math.max(n, 1));
+
+  // Eased progress at which a curve first reaches c (the bar's leading edge passing a token).
+  function crossing(ease, c) {
+    let lo = 0, hi = 1;
+    for (let i = 0; i < 24; i++) { const mid = (lo + hi) / 2; if (ease(mid) < c) lo = mid; else hi = mid; }
+    return hi;
+  }
+
+  // Highlight bar draws in behind the marked words; each word flips to --hltext as the leading edge passes it.
+  function highlight(tl, h, at, dur) {
+    h.bars.forEach((bar) => tl.fromTo(bar, { scaleX: 0 }, { scaleX: 1, duration: dur, ease: "kin.inOut" }, at));
+    if (!h.hlToks.length) return;
+    const ease = EASE_INOUT;
+    h.hlToks.forEach((tk) => {
+      const width = tk.host.offsetWidth || 1;
+      const centre = (tk.m.offsetLeft + tk.m.offsetWidth / 2) / width;
+      tl.set(tk.t, { color: C.hltext }, at + crossing(ease, Math.max(0, Math.min(1, centre))) * dur);
+    });
+  }
+
+  // One flip cell at time t: two 2D flips per glyph (down kin.in, up kin.out, 0.06:0.07), dimming
+  // with the vertical scale. The first transition card shows at once; hidden before the start.
+  function setFlap(cell, ch, sy, opacity) {
+    if (cell.t.textContent !== ch) cell.t.textContent = ch;
+    const sx = (cell.sx && cell.sx[ch]) || 1;
+    const tf = `scale(${sx}, ${sy.toFixed(4)})`;
+    if (cell.t.style.transform !== tf) cell.t.style.transform = tf;
+    const o = opacity.toFixed(3);
+    if (cell.t.style.opacity !== o) cell.t.style.opacity = o;
+  }
+
+  function rgb(hex) {
+    let h = hex.replace("#", "");
+    if (h.length === 3) h = h.replace(/./g, "$&$&");
+    const n = parseInt(h, 16);
+    return `rgb(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255})`;
+  }
+
+  // ---- logo --------------------------------------------------------------------------------
+  // Inline SVG: shapes draw on as 2 px --fg outlines, then hand over to the artwork at lock
+  // (fills fade to their original opacity; shapes that own a stroke get that stroke back, the
+  // rest fade the outline out). <text> is wiped in with a clip-path and a blur settle.
+  function svgReveal(tl, host, start, lock) {
+    const box = el("div", "svgbox", host);
+    box.innerHTML = S.logo_svg;
+    const svg = box.querySelector("svg");
+    if (!svg) return;
+    svg.removeAttribute("width"); svg.removeAttribute("height");
+    svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
+    Object.assign(svg.style, { width: "100%", height: "100%", display: "block" });
+    const fg = C.fg, fgRgb = rgb(fg);
+    const texts = Array.from(svg.querySelectorAll("text"));
+    if (S.logo_tint) texts.forEach((tx) => { tx.style.fill = fg; });
+    const shapes = Array.from(svg.querySelectorAll("path, rect, circle, ellipse, line, polyline, polygon"))
+      .filter((sh) => !sh.closest("defs, clipPath, mask, pattern, symbol, marker"));
+    // Read the original paint before the draw phase overrides it.
+    const orig = shapes.map((sh) => {
+      const cs = getComputedStyle(sh);
+      const fo = parseFloat(cs.fillOpacity), so = parseFloat(cs.strokeOpacity);
+      const hasFill = cs.fill !== "none" && fo > 0, hasStroke = cs.stroke !== "none" && so > 0;
+      return { sh, fill: hasFill ? (S.logo_tint ? fgRgb : cs.fill) : null, fillOpacity: fo,
+               stroke: hasStroke ? (S.logo_tint ? fgRgb : cs.stroke) : null, strokeOpacity: so,
+               strokeWidth: parseFloat(cs.strokeWidth) || 0 };
+    });
+    const drawAt = start + 0.15, drawDur = Math.max(0.01, lock - 0.25 - drawAt);
+    const settleAt = lock - 0.45, settleDur = Math.max(0.01, lock - settleAt);
+    for (const o of orig) {
+      const sh = o.sh;
+      sh.style.fill = o.fill || "none";
+      sh.style.fillOpacity = "0";
+      sh.style.stroke = fg;
+      sh.style.strokeWidth = "2px";
+      sh.style.strokeOpacity = "1";
+      sh.style.vectorEffect = "non-scaling-stroke";
+      tl.fromTo(sh, { drawSVG: "0%" }, { drawSVG: "100%", duration: drawDur, ease: "kin.inOut" }, drawAt);
+      if (o.fill) tl.fromTo(sh, { fillOpacity: 0 }, { fillOpacity: o.fillOpacity, duration: settleDur, ease: "kin.out" }, settleAt);
+      if (o.stroke) {
+        if (o.strokeOpacity < 1) tl.fromTo(sh, { strokeOpacity: 1 }, { strokeOpacity: o.strokeOpacity, duration: settleDur, ease: "kin.out" }, settleAt);
+        if (Math.abs(o.strokeWidth - 2) > 0.01) tl.fromTo(sh, { strokeWidth: 2 }, { strokeWidth: o.strokeWidth, duration: settleDur, ease: "kin.out" }, settleAt);
+        if (o.stroke.replace(/\s+/g, "").toLowerCase() !== fgRgb) tl.fromTo(sh, { stroke: fg }, { stroke: o.stroke, duration: settleDur, ease: "kin.out" }, settleAt);
+      } else {
+        tl.fromTo(sh, { strokeOpacity: 1 }, { strokeOpacity: 0, duration: settleDur, ease: "kin.out" }, settleAt);
+      }
+    }
+    const textAt = start + 0.35, textDur = Math.max(0.01, lock - textAt);
+    texts.forEach((tx) => {
+      tl.fromTo(tx, { clipPath: "inset(0 100% 0 0)", filter: "blur(8px)" },
+        { clipPath: "inset(0 0% 0 0)", filter: "blur(0px)", duration: textDur, ease: "kin.out" }, textAt);
+    });
+  }
+
+  // Bitmap logo: stage.html's poseLogo wipe (soft left-to-right mask sweep, blur and drift settle).
+  function bitmapReveal(tl, host, start, lock) {
+    const wipe = el("div", "lg-wipe", host);
+    const drift = el("div", "lg-drift", wipe);
+    const img = el("div", "bm-img", drift);
+    if (S.logo_tint) {
+      img.style.webkitMaskImage = `url("${S.logo}")`;
+      img.style.background = "var(--fg)";
+    } else {
+      img.style.backgroundImage = `url("${S.logo}")`;
+    }
+    const at = start + 0.15, dur = Math.max(0.01, lock - at);
+    tl.fromTo(wipe, { "--p": -10, filter: "blur(8px)" }, { "--p": 120, filter: "blur(0px)", duration: dur, ease: "kin.out" }, at);
+    tl.fromTo(drift, { x: -30 }, { x: 0, duration: dur, ease: "kin.out" }, at);
+  }
+
+  // One logo block anchored at (960, cy). Reveal runs start -> lock; with exitAt the logo slowly
+  // pushes out (1.0 -> 1.03) once locked and then leaves (opacity -> 0, y -30, blur 12).
+  function buildLogo(tl, opts) {
+    const { cy, heightCap, widthCap, start, lock, exitAt } = opts;
+    const anchor = el("div", "lg");
+    anchor.style.left = "960px"; anchor.style.top = `${cy}px`;
+    const exit = el("div", "lg-exit", anchor);
+    const push = el("div", "lg-push", exit);
+    const box = { w: 0, h: 0 };
+    const size = (w, h) => {
+      box.w = w; box.h = h;
+      Object.assign(exit.style, { left: `${-w / 2}px`, top: `${-h / 2}px`, width: `${w}px`, height: `${h}px` });
+      Object.assign(push.style, { width: `${w}px`, height: `${h}px` });
+    };
+    const aspect = S.logo_aspect || 1;
+    const fit = () => { const h = Math.min(heightCap, widthCap / aspect); return [h * aspect, h]; };
+    let wordmark = null;
+    if (S.logo_svg) { size(...fit()); svgReveal(tl, push, start, lock); }
+    else if (S.logo) { size(...fit()); bitmapReveal(tl, push, start, lock); }
+    else if (S.brand_name) {
+      // No logo: the brand name is the wordmark, its tokens rising out of masks.
+      wordmark = maskedLineIn(S.brand_name, "word", 96, Math.min(widthCap, 1200), 40, push, []);
+      size(wordmark.line.offsetWidth, wordmark.line.offsetHeight);
+      rise(tl, wordmark.toks, start + 0.15, heroStagger(wordmark.toks.length), 0.7);
+    }
+    // Sheen after lock; it must end before the logo leaves (intro: exitAt; bookend: scene end),
+    // compressing to the time available and skipping below 0.3 s.
+    if (opts.glint) {
+      const gStart = lock + 0.05;
+      const avail = (exitAt != null ? exitAt : S.duration) - gStart;
+      if (avail >= 0.3 && box.w) {
+        const dur = Math.min(0.6, avail);
+        if (wordmark) {
+          const t = el("div", "sheen-text word", push);
+          t.textContent = S.brand_name;
+          t.style.fontSize = wordmark.line.style.fontSize;
+          t.style.width = `${box.w}px`;
+          sheens.push({ el: t, text: true, start: gStart, dur, w: box.w, slant: 0 });
+        } else {
+          const sh = el("div", "sheen", push);
+          const band = el("div", "band", sh);
+          sh.style.webkitMaskImage = sh.style.maskImage = `url("${S.logo}")`;
+          sheens.push({ el: sh, band, start: gStart, dur, w: box.w, slant: box.h });
+        }
+      }
+    }
+    if (exitAt != null) {
+      tl.fromTo(push, { scale: 1 }, { scale: 1.03, duration: Math.max(0.05, exitAt - lock), ease: "kin.soft" }, lock);
+      tl.fromTo(exit, { opacity: 1, y: 0, filter: "blur(0px)" },
+        { opacity: 0, y: -30, filter: "blur(12px)", duration: 0.45, ease: "kin.in" }, exitAt);
+    }
+    return box;
+  }
+
+  // Flap windows run from a segment's first token rise time to the highlight bar start; every
+  // cell must settle before the window ends, so the stagger compresses (never below 0.015 s).
+  function scheduleFlaps(flaps, h, at, stagger, barAt) {
+    const span = ZH ? 0.06 : 0.04;
+    for (const seg of h.segs) {
+      const n = seg.cells.length;
+      if (!n) continue;
+      const ws = at + seg.firstTok * stagger;
+      const win = Math.max(0, barAt - ws);
+      const st = n > 1 ? Math.max(0.015, Math.min(span, (win - 0.26) / (n - 1))) : 0;
+      const dur = Math.min(0.26, Math.max(0.182, win - (n - 1) * st));
+      seg.cells.forEach((cell, i) => flaps.push({ cell, start: ws + i * st, dur }));
+    }
+  }
+
+  // Counters start with their token's rise (or the subtitle fade), last 0.8 s at most and land
+  // before the highlight bar starts drawing.
+  function scheduleCounts(counts, list, at, stagger, barAt) {
+    for (const c of list) {
+      const start = at + c.tok.index * stagger;
+      counts.push({ el: c.el, value: c.value, final: c.final, fmt: c.fmt, start,
+                    dur: Math.max(0, Math.min(0.8, barAt - start)) });
+    }
+  }
+
+  // One chapter card row (number / total + title), centred at y = 118. `opts`:
+  //   number, total — the chapter; title — text (highlight markup kept unless stripped by caller);
+  //   roll — changed digits become .roll columns (previous, current); rule — add the title rule;
+  //   titleCls — extra class for the title (the alternate language on a flip-lang front).
+  function buildCardRow(parent, opts) {
+    const row = el("div", "card-row", parent);
+    const num = el("span", "num", row);
+    const shown = String(opts.number).padStart(2, "0");
+    const prev = String(opts.number - 1).padStart(2, "0");
+    const digits = [];
+    Array.from(shown).forEach((d, i) => {
+      const rolling = opts.roll && prev[i] !== d;
+      const m = el("span", rolling ? "m roll-mask" : "m", num);
+      if (rolling) {
+        const roll = el("span", "roll", m);
+        for (const ch of [prev[i], d]) { const t = el("span", "t", roll); t.textContent = ch; }
+        digits.push({ roll, pos: i });
+      } else {
+        const t = el("span", "t", m);
+        t.textContent = d;
+        digits.push({ t, pos: i });
+      }
+    });
+    const total = el("span", "total", row);
+    const tt = el("span", "t", el("span", "m", total));
+    tt.textContent = ` / ${String(opts.total).padStart(2, "0")}`;
+    const title = el("div", `card-title${opts.titleCls ? " " + opts.titleCls : ""}`, row);
+    title.style.fontSize = "56px";
+    const tk = tokens(opts.title || "", title, []);
+    const rule = opts.rule ? el("div", "rule", title) : null;
+    // The whole row must fit 1560 px: shrink the title first, then the number.
+    let size = 56;
+    while (row.offsetWidth > 1560 && size > 40) { size -= 2; title.style.fontSize = `${size}px`; }
+    let nsize = 64;
+    while (row.offsetWidth > 1560 && nsize > 40) { nsize -= 2; num.style.fontSize = `${nsize}px`; }
+    return { row, num, digits, tt, title, rule, tk };
+  }
+
+  // Highlight-bar sheen: starts 0.25 s after the bar finishes drawing and must end before the
+  // scene's text leaves; it compresses to the time available and is skipped below 0.3 s.
+  function scheduleGlints(list, start, deadline) {
+    const avail = deadline - start;
+    if (avail < 0.3) return;
+    for (const g of list) sheens.push({ el: g.el, band: g.band, start, dur: Math.min(0.6, avail), w: g.w, slant: g.slant });
+  }
+
+  // ---- scenes ------------------------------------------------------------------------------
+  function build() {
+    const tl = gsap.timeline({ paused: true });
+    const flaps = [], counts = [];
+    let typed = [], typedAt = 0, typedRule = null, typedEnds = [], typedWidth = 1;
+
+    if (S.mode === "card") {
+      const D = S.duration;
+      const CARD_FX = S.fx || {};
+      const entrance = CARD_FX.entrance || "plain";
+      const card = el("div", "card");
+      // Directional exit: the card lifts and shrinks slightly while the title rules wipe closed from
+      // the right (tl.to keeps the rule's current scaleX; a fromTo here would clobber its draw-in).
+      const exit = (rules) => {
+        const at = D - 0.35;
+        tl.fromTo(card, { opacity: 1, y: 0, scale: 1 },
+          { opacity: 0, y: -32, scale: 0.985, duration: 0.35, ease: "kin.in" }, at);
+        for (const rule of rules) {
+          if (!rule) continue;
+          tl.set(rule, { transformOrigin: "100% 50%" }, at);
+          tl.to(rule, { scaleX: 0, duration: 0.28, ease: "kin.in" }, at + 0.02);
+        }
+      };
+      if (entrance === "flip-theme" || entrance === "flip-lang") {
+        // Two full-page faces around (960, 118): see the flip timeline below. Both faces are laid
+        // out and static inside — there is no rise or roll on a flip card.
+        const theme = entrance === "flip-theme";
+        const front = el("div", `face front ${theme ? "theme" : "lang"}`, card);
+        const back = el("div", "face back", card);
+        const frontTitle = theme ? (S.title || "").replace(/[[\]]/g, "") : (CARD_FX.alt_title || "");
+        buildCardRow(front, { number: S.number, total: S.total, title: frontTitle, rule: false,
+                              titleCls: theme ? "" : (ZH ? "en" : "zh") });
+        const b = buildCardRow(back, { number: S.number, total: S.total, title: S.title || "", rule: true });
+        // Front fades in, holds while the shrinking window uncovers it (fully clear at 0.25 s), then
+        // folds at 0.40 so the plate / alternate title is readable for ~0.3 s; back unfolds 0.50–0.62;
+        // rule and highlight draw 0.62–0.90 (finishing as the exit fade starts at 0.85).
+        tl.fromTo(front, { opacity: 0 }, { opacity: 1, duration: 0.08, ease: "kin.out" }, 0);
+        tl.fromTo(front, { scaleY: 1, filter: "brightness(1)" },
+          { scaleY: 0, filter: "brightness(0.75)", duration: 0.10, ease: "kin.in" }, 0.40);
+        tl.fromTo(back, { scaleY: 0, filter: "brightness(0.75)" },
+          { scaleY: 1, filter: "brightness(1)", duration: 0.12, ease: "kin.out" }, 0.50);
+        tl.fromTo(b.rule, { scaleX: 0 }, { scaleX: 1, duration: 0.28, ease: "kin.inOut" }, 0.62);
+        if (b.tk.bars.length) highlight(tl, b.tk, 0.62, 0.28);
+        exit([b.rule]);
+      } else {
+        const roll = CARD_FX.number === "roll";
+        const r = buildCardRow(card, { number: S.number, total: S.total, title: S.title || "", rule: true, roll });
+        if (roll) {
+          // Only the digits that changed scroll, from the previous chapter's value; unchanged digits
+          // simply stand in place.
+          let k = 0;
+          r.digits.forEach((d) => {
+            if (d.roll) tl.fromTo(d.roll, { yPercent: 0 }, { yPercent: -50, duration: 0.45, ease: "kin.out" }, 0.12 + k++ * 0.06);
+          });
+        } else {
+          r.digits.forEach((d, i) => tl.fromTo(d.t, { yPercent: 100 }, { yPercent: 0, duration: 0.45, ease: "kin.out" }, i * 0.06));
+        }
+        tl.fromTo(r.tt, { yPercent: 110 }, { yPercent: 0, duration: 0.45, ease: "kin.out" }, 0.08);
+        // Title tokens slide in from alternating sides of their masks; the number block pops out.
+        r.tk.toks.forEach((tk, i) => {
+          tl.fromTo(tk.t, { xPercent: i % 2 ? 110 : -110 },
+            { xPercent: 0, duration: 0.55, ease: "kin.out" }, 0.08 + i * (ZH ? 0.04 : 0.06));
+        });
+        tl.fromTo(r.num, { scale: 1.16, y: 10 }, { scale: 1, y: 0, duration: 0.5, ease: "kin.back" }, 0.04);
+        tl.fromTo(r.rule, { scaleX: 0 }, { scaleX: 1, duration: 0.5, ease: "kin.inOut" }, 0.25);
+        if (r.tk.bars.length) highlight(tl, r.tk, 0.25, 0.5);
+        exit([r.rule]);
+      }
+    } else if (S.mode === "intro") {
+      const lock = M.logo_lock, hookAt = M.hook_at, riseAt = M.rise_at;
+      const hookFx = (S.fx && S.fx.keyword) || [];
+      const hook = S.hook ? maskedLine(S.hook, "headline", ZH ? 104 : 96, 1560, 40, 520, document.body, hookFx) : null;
+      buildLogo(tl, { cy: 540, heightCap: 170, widthCap: 880, start: 0, lock,
+                      exitAt: hook ? hookAt - 0.5 : riseAt, glint: !!(S.fx && S.fx.glint) });
+      if (hook) {
+        const st = heroStagger(hook.toks.length);
+        rise(tl, hook.toks, hookAt, st, 0.7);
+        highlight(tl, hook, M.highlight_at, 0.5);
+        tl.fromTo(hook.line, { y: 0, opacity: 1, filter: "blur(0px)" },
+          { y: -40, opacity: 0, filter: "blur(10px)", duration: 0.6, ease: "kin.in" }, riseAt);
+        scheduleFlaps(flaps, hook, hookAt, st, M.highlight_at);
+        scheduleCounts(counts, hook.counts, hookAt, st, M.highlight_at);
+        scheduleGlints(hook.glints, M.highlight_at + 0.5 + 0.25, riseAt);
+      }
+    } else {
+      // outro: end card (title, subtitle, typed URL), then the logo bookend with ripples and legal line.
+      const card = el("div", "card");
+      const hasSub = !!S.subtitle, hasUrl = !!S.url;
+      const titleFx = (S.fx && S.fx.keyword) || [];
+      const subFx = (S.fx && S.fx.subtitle_numbers) || [];
+      const title = S.title ? maskedLine(S.title, "headline", ZH ? 88 : 84, 1560, 40, hasSub ? 470 : 500, card, titleFx) : null;
+      const sub = hasSub ? plainLine(S.subtitle, "sub", 34, 1400, 40, 560, card, subFx) : null;
+      const url = hasUrl ? typedLine(S.url, "url", 34, 1200, 40, hasSub ? 650 : 610, card) : null;
+      if (title) {
+        const st = heroStagger(title.toks.length);
+        const barAt = 0.2 + Math.max(0, title.toks.length - 1) * st + 0.3;
+        rise(tl, title.toks, 0.2, st, 0.7);
+        highlight(tl, title, barAt, 0.5);
+        scheduleFlaps(flaps, title, 0.2, st, barAt);
+        scheduleCounts(counts, title.counts, 0.2, st, barAt);
+        scheduleGlints(title.glints, barAt + 0.5 + 0.25, M.logo_at - 0.45);
+      }
+      if (sub) {
+        tl.fromTo(sub.line, { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.6, ease: "kin.out" }, 0.7);
+        for (const c of sub.counts) counts.push({ el: c.el, value: c.value, final: c.final, fmt: c.fmt, start: 0.7, dur: 0.8 });
+      }
+      if (url) {
+        typed = url.chars; typedRule = url.rule; typedEnds = url.ends; typedWidth = url.width; typedAt = 1.0;
+      }
+      tl.fromTo(card, { opacity: 1, y: 0 }, { opacity: 0, y: -24, duration: 0.45, ease: "kin.in" }, M.logo_at - 0.45);
+      const logoY = hasUrl ? 500 : 540;
+      const lg = buildLogo(tl, { cy: logoY, heightCap: 128, widthCap: 640, start: M.logo_at, lock: M.logo_lock,
+                                 exitAt: null, glint: !!(S.fx && S.fx.glint) });
+      for (let i = 0; i < 2; i++) {
+        const ring = el("div", "ring");
+        ring.style.top = `${logoY}px`;
+        const d0 = lg.w * 0.55, at = M.logo_lock - 0.05 + i * 0.25;
+        tl.fromTo(ring, { width: d0, height: d0 }, { width: d0 + 1500, height: d0 + 1500, duration: 1.5, ease: "kin.out" }, at);
+        tl.fromTo(ring, { opacity: 0 }, { keyframes: [{ opacity: 0.55, duration: 0.06 }, { opacity: 0, duration: 1.44, ease: "none" }] }, at);
+      }
+      if (hasUrl) {
+        const url2 = plainLine(S.url, "url", 30, 1200, 40, logoY + lg.h / 2 + 70, document.body);
+        const rule2 = el("div", "rule", url2.line);
+        tl.fromTo(url2.line, { opacity: 0 }, { opacity: 1, duration: 0.5, ease: "kin.out" }, M.logo_lock - 0.1);
+        tl.fromTo(rule2, { scaleX: 0 }, { scaleX: 1, duration: 0.6, ease: "kin.inOut" }, M.logo_lock + 0.1);
+      }
+      if (S.legal) {
+        const legal = el("div", "legal");
+        legal.textContent = S.legal;
+        tl.fromTo(legal, { opacity: 0 }, { opacity: 0.75, duration: 0.6, ease: "kin.out" }, M.logo_at + 0.3);
+      }
+    }
+
+    // Card flips, counting and typing are recomputed from t on every seek: they never ride the timeline.
+    const derived = (t) => {
+      for (const f of flaps) {
+        const c = f.cell, tau = t - f.start;
+        if (tau < 0) { setFlap(c, c.target, 1, 0); continue; }
+        if (tau >= f.dur || c.t1 == null) { setFlap(c, c.target, 1, 1); continue; }
+        const flip = f.dur / 2, down = flip * 6 / 13, up = flip * 7 / 13;
+        const k = tau < flip ? 0 : 1, u = tau - k * flip;
+        const old = k === 0 ? c.t1 : (c.t2 != null ? c.t2 : c.target);
+        const next = k === 0 ? (c.t2 != null ? c.t2 : c.target) : c.target;
+        let ch, sy;
+        if (u < down) { ch = old; sy = 1 - EASE_IN(Math.min(1, Math.max(0, u / down))); }
+        else { ch = next; sy = EASE_OUT(Math.min(1, Math.max(0, (u - down) / up))); }
+        setFlap(c, ch, sy, 0.55 + 0.45 * sy);
+      }
+      for (const c of counts) {
+        const p = t < c.start ? 0 : c.dur > 0 ? Math.min(1, (t - c.start) / c.dur) : 1;
+        const txt = p >= 1 ? c.final : c.fmt(Math.round(c.value * EASE_OUT(p)));
+        if (c.el.textContent !== txt) c.el.textContent = txt;
+      }
+      for (const s of sheens) {
+        const p = (t - s.start) / s.dur;
+        if (p < 0 || p > 1) { if (s.el.style.display !== "none") s.el.style.display = "none"; continue; }
+        if (s.el.style.display !== "block") s.el.style.display = "block";
+        const u = EASE_INOUT(Math.min(1, Math.max(0, p)));
+        const bandW = s.w * 0.35;
+        const x = -bandW - s.slant + u * (s.w + bandW + 2 * s.slant);
+        if (s.text) s.el.style.backgroundPosition = `${x.toFixed(1)}px 0`;
+        else s.band.style.transform = `translateX(${x.toFixed(1)}px) rotate(20deg)`;
+      }
+      if (typed.length) {
+        const x = (t - typedAt) * TYPE_CPS;            // fractional characters typed so far
+        const n = t < typedAt ? 0 : Math.min(typed.length, Math.floor(x + 1e-6) + 1);
+        for (let i = 0; i < typed.length; i++) {
+          const o = i < n ? "1" : "0";
+          if (typed[i].style.opacity !== o) typed[i].style.opacity = o;
+        }
+        // The underline covers the glyphs already shown and grows toward the next one, glyph by
+        // glyph (a linear sweep over the line width would trail wide glyphs like "m").
+        let w = 0;
+        if (n > 0) {
+          const k = n - 1;
+          const next = k + 1 < typedEnds.length ? typedEnds[k + 1] : typedEnds[k];
+          w = typedEnds[k] + (next - typedEnds[k]) * Math.min(1, Math.max(0, x - k));
+        }
+        typedRule.style.transform = `scaleX(${w / typedWidth})`;
+      }
+    };
+    window.seek = (t) => { tl.totalTime(t, true); derived(t); };
+    window.seek(0);
+  }
+
+  window.seek = () => {};
+  window.ready = (async () => {
+    await document.fonts.ready;
+    // Bundled faces (@font-face injected at the top of <style>) must be loaded before the first layout:
+    // fitWidth and the flip cells measure glyph widths.
+    await Promise.all([
+      document.fonts.load("600 40px Inter"), document.fonts.load("700 40px Inter"),
+      ...[400, 500, 600, 700].map((w) => document.fonts.load(`${w} 40px "Noto Sans SC"`)),
+    ]);
+    if (S.logo) { const im = new Image(); im.src = S.logo; await im.decode(); }
+    build();
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  })();
+})();
+</script>
+</body>
+</html>

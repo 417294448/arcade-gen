@@ -1,0 +1,55 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+build/
+dist/
+.eggs/
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+.tox/
+.nox/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# Environment and secrets
+.env
+.env.*
+
+# ArcadeGen per-project caches and renders (directory name .vproduce kept for cache compatibility)
+.vproduce/
+out/
+*.log
+
+# Local reference material and scratch (third-party clones, analysis clips)
+参考项目/
+peak3-video/
+
+# Agent and IDE local state (plans, review packages, logs, worktrees)
+.superpowers/
+.claude/worktrees/
+.claude/settings.local.json
+.trae/
+
+# Tooling / editor / OS
+.screenshots/
+.idea/
+.vscode/
+.DS_Store
+._*
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+*.swp
+*.swo
+*.tmp
+*.bak
+*~
