@@ -242,6 +242,19 @@ class KineticBodyFxTest(unittest.TestCase):
         self.assertGreater(ink(late, 0, third), 20)
         self.assertGreater(ink(late, img.width - third, img.width), 20)
 
+    def test_kinetic_subtitles_are_always_minimal(self):
+        r = self.make()                                       # 无 subtitle 配置的 kinetic
+        forced = Renderer(TIMELINE, self.frames, [], "en", self.cache,
+                          config={"style": "kinetic", "subtitle": {"style": "plate"}})
+        classic = Renderer(TIMELINE, self.frames, [], "en", self.cache)
+        self.assertEqual((r.sub_style, forced.sub_style, classic.sub_style), ("minimal", "minimal", "plate"))
+        img = r._subtitle("Switch the canvas.")
+        x0 = round((OUT_W - img.width) / 2)
+        y0 = OUT_H - SUB_BOTTOM - img.height
+        edge = r.frame(5.0 - 0.1 + 0.6).getpixel((x0 + 4, y0 + img.height // 2))
+        self.assertGreater(edge[0], 200)                      # 无底板：页面红底直接透出
+        self.assertLess(edge[1], 40)
+
     def test_kinetic_callout_flies_in(self):
         acts = [{"t": 4.6, "do": "move", "point": [800, 450], "box": [700, 400, 200, 100], "selector": "#x"}]
         r = self.make(acts)
