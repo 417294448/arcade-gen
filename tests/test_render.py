@@ -161,23 +161,23 @@ class KineticRenderTest(unittest.TestCase):
         card = KIN_TL["stage"]["cards"][0]
         self.assertEqual(card_pose(3.9, card), 0.0)
         self.assertAlmostEqual(card_pose(4.6, card), 1.0, places=3)
-        self.assertAlmostEqual(CARD_IN, 0.25)                  # 窗口在 0.25 s 内让出卡片行
+        self.assertAlmostEqual(CARD_IN, 0.25)                  # the window clears the card row within 0.25 s
         self.assertAlmostEqual(card_pose(4.0 + CARD_IN, card), 1.0, places=3)
         self.assertEqual(card_pose(5.2, card), 0.0)
 
     def test_window_shrinks_and_card_shows_during_card(self):
-        corner = (WIN_X + 8, WIN_Y + BAR_H + 8)               # 静止时属于页面（红色）
+        corner = (WIN_X + 8, WIN_Y + BAR_H + 8)               # page (red) at rest
         self.assertTrue(near(self.r.frame(6.0).getpixel(corner), (255, 0, 0), 40))
         mid = self.r.frame(4.6)
-        self.assertFalse(near(mid.getpixel(corner), (255, 0, 0), 40))   # 卡片期间窗口缩小下移
-        self.assertTrue(near(mid.getpixel((960, 110)), (0, 0, 255), 40))  # 顶部卡片层可见
+        self.assertFalse(near(mid.getpixel(corner), (255, 0, 0), 40))   # during a card the window shrinks and drops
+        self.assertTrue(near(mid.getpixel((960, 110)), (0, 0, 255), 40))  # top card layer visible
 
     def test_kinetic_backdrop_static(self):
         strip = (0, 300, 100, 800)
         self.assertEqual(self.r.frame(6.0).crop(strip).tobytes(), self.r.frame(7.5).crop(strip).tobytes())
 
     def test_motion_blur_only_while_camera_moves(self):
-        cache, frames = striped_cache()                       # 3200×1800 黑白竖条纹（每条 8 px）
+        cache, frames = striped_cache()                       # 3200x1800 black/white vertical stripes (8 px each)
         acts = [{"t": 6.0, "do": "camera", "box": [700, 400, 200, 100], "scale": 2.0, "point": None}]
         blur = Renderer(TIMELINE, frames, acts, "en", cache, config={"style": "kinetic"}, fps=30)
         sharp = Renderer(TIMELINE, frames, acts, "en", cache,
@@ -186,7 +186,7 @@ class KineticRenderTest(unittest.TestCase):
         grey = lambda img: list(img.crop(box).convert("L").getdata())   # noqa: E731
         mid_blur, mid_sharp = grey(blur.frame(6.45)), grey(sharp.frame(6.45))
         self.assertLess(sum(v in (0, 255) for v in mid_blur), sum(v in (0, 255) for v in mid_sharp))
-        self.assertEqual(grey(blur.frame(7.5)), grey(sharp.frame(7.5)))  # 镜头静止时无差别
+        self.assertEqual(grey(blur.frame(7.5)), grey(sharp.frame(7.5)))  # identical while the camera is still
 
     def test_kinetic_uses_inter(self):
         Renderer(TIMELINE, self.frames, [], "en", self.cache, config={"style": "kinetic"})
@@ -194,8 +194,8 @@ class KineticRenderTest(unittest.TestCase):
 
     def test_card_window_tilts_in_perspective(self):
         corner = (WIN_X + 8, WIN_Y + 5)
-        plain = self.r.frame(5.4).getpixel(corner)            # 卡片前后：窗口直角在画面里（浅色 chrome）
-        tilted = self.r.frame(4.6).getpixel(corner)           # 卡片中：窗口 3D 倾斜，顶边内收下移，露出舞台蓝
+        plain = self.r.frame(5.4).getpixel(corner)            # before the card: the window corner is on screen (light chrome)
+        tilted = self.r.frame(4.6).getpixel(corner)           # during the card: the window tilts in 3D, top edge pulls in and down, exposing the blue stage
         self.assertGreater(sum(plain), 600)
         self.assertGreater(tilted[2], 200)
         self.assertLess(tilted[0], 60)
@@ -237,13 +237,13 @@ class KineticBodyFxTest(unittest.TestCase):
 
         early = r.frame(start + 0.06)
         late = r.frame(start + 0.5)
-        self.assertGreater(ink(early, 0, third), 20)          # 第一个词已经弹出
-        self.assertEqual(ink(early, img.width - third, img.width), 0)   # 末尾的词还没出现
+        self.assertGreater(ink(early, 0, third), 20)          # first word has popped in
+        self.assertEqual(ink(early, img.width - third, img.width), 0)   # last word has not appeared yet
         self.assertGreater(ink(late, 0, third), 20)
         self.assertGreater(ink(late, img.width - third, img.width), 20)
 
     def test_kinetic_subtitles_are_always_minimal(self):
-        r = self.make()                                       # 无 subtitle 配置的 kinetic
+        r = self.make()                                       # kinetic without a subtitle config
         forced = Renderer(TIMELINE, self.frames, [], "en", self.cache,
                           config={"style": "kinetic", "subtitle": {"style": "plate"}})
         classic = Renderer(TIMELINE, self.frames, [], "en", self.cache)
@@ -252,7 +252,7 @@ class KineticBodyFxTest(unittest.TestCase):
         x0 = round((OUT_W - img.width) / 2)
         y0 = OUT_H - SUB_BOTTOM - img.height
         edge = r.frame(5.0 - 0.1 + 0.6).getpixel((x0 + 4, y0 + img.height // 2))
-        self.assertGreater(edge[0], 200)                      # 无底板：页面红底直接透出
+        self.assertGreater(edge[0], 200)                      # no plate: the red page shows through
         self.assertLess(edge[1], 40)
 
     def test_kinetic_callout_flies_in(self):
@@ -266,8 +266,8 @@ class KineticBodyFxTest(unittest.TestCase):
                   if px[x, y][2] > 120 and px[x, y][1] > 50 and px[x, y][0] < 235]
             return (sum(ys) / len(ys), len(ys)) if ys else (0.0, 0)
 
-        early_y, n1 = pill_center_y(4.6 + 0.3 + 0.24)         # 出现中：还偏低
-        late_y, n2 = pill_center_y(4.6 + 0.3 + 0.7)           # 落定
+        early_y, n1 = pill_center_y(4.6 + 0.3 + 0.24)         # appearing: still below its final spot
+        late_y, n2 = pill_center_y(4.6 + 0.3 + 0.7)           # settled
         self.assertGreater(n1, 500)
         self.assertGreater(n2, 500)
         self.assertGreater(early_y, late_y + 2.0)
@@ -282,33 +282,33 @@ class KineticBodyFxTest(unittest.TestCase):
                        if abs(px[x, y][0] - brand[0]) < 32 and abs(px[x, y][1] - brand[1]) < 32
                        and abs(px[x, y][2] - brand[2]) < 32)
 
-        self.assertGreater(brand_count(r.frame(3.85)), 15000)       # 章节切换前的品牌色弧带
+        self.assertGreater(brand_count(r.frame(3.85)), 15000)       # brand arc before the chapter switch
         self.assertLess(brand_count(r.frame(3.5)), 2000)
         self.assertLess(brand_count(r.frame(4.05)), 2000)
         mid = r.frame(3.85)
-        self.assertFalse(near(mid.getpixel((960, 540)), brand, 40))    # 弧形擦除：中心先让出
-        self.assertTrue(near(mid.getpixel((300, 300)), brand, 40))     # 外圈品牌弧带盖过画面
+        self.assertFalse(near(mid.getpixel((960, 540)), brand, 40))    # arc wipe: the centre clears first
+        self.assertTrue(near(mid.getpixel((300, 300)), brand, 40))     # outer brand arc covers the frame
         classic = Renderer(TIMELINE, self.frames, [], "en", self.cache)
-        self.assertLess(brand_count(classic.frame(3.85)), 2000)     # classic 不受影响
+        self.assertLess(brand_count(classic.frame(3.85)), 2000)     # classic is untouched
 
     def test_restore_before_after_wipe(self):
         cache, frames = fake_cache([(0.0, (255, 0, 0)), (6.0, (0, 0, 255))])
         acts = [{"t": 6.0, "do": "restore"}]
         r = Renderer(TIMELINE, frames, acts, "en", cache, config={"style": "kinetic"})
-        t = 6.0 + 0.12 + 0.25                                 # 对比擦除中段（6.12 起 0.5 s）
+        t = 6.0 + 0.12 + 0.25                                 # mid compare wipe (0.5 s from 6.12)
         img = r.frame(t)
         y = WIN_Y + BAR_H + 120
         left = img.getpixel((WIN_X + 300, y))
         right = img.getpixel((WIN_X + 1300, y))
         seam = img.getpixel((WIN_X + 826, y))
-        self.assertGreater(left[2], 200)                      # 左侧：恢复后的新画面
+        self.assertGreater(left[2], 200)                      # left: restored (new) page
         self.assertLess(left[0], 60)
-        self.assertGreater(right[0], 200)                     # 右侧：恢复前的旧画面
+        self.assertGreater(right[0], 200)                     # right: pre-restore (old) page
         self.assertLess(right[2], 60)
-        self.assertTrue(near(seam, (109, 94, 246), 45))       # 品牌色竖向接缝
+        self.assertTrue(near(seam, (109, 94, 246), 45))       # brand seam line
         classic = Renderer(TIMELINE, frames, acts, "en", cache)
         whole = classic.frame(t).getpixel((WIN_X + 1300, y))
-        self.assertGreater(whole[2], 200)                     # classic 不擦除
+        self.assertGreater(whole[2], 200)                     # classic does not wipe
 
     def test_restore_compare_suppresses_colliding_chapter_wipe(self):
         tl = {"total": 16.0,
@@ -318,18 +318,18 @@ class KineticBodyFxTest(unittest.TestCase):
                            {"id": "outro", "start": 12.0, "end": 16.0, "badge": "", "callout": ""}],
               "lines": [], "steps": []}
         cache, frames = fake_cache([(0.0, (255, 0, 0)), (7.0, (0, 0, 255))])
-        acts = [{"t": 7.3, "do": "restore"}]                  # 对比 7.42–7.92，与 b 章弧带 7.70–8.00 撞车
+        acts = [{"t": 7.3, "do": "restore"}]                  # compare 7.42-7.92 collides with chapter b's arc 7.70-8.00
         r = Renderer(tl, frames, acts, "en", cache, config={"style": "kinetic"})
         center = r.frame(7.80).getpixel((960, 540))
-        self.assertGreater(center[2], 200)                    # 中心仍是恢复后的页面（蓝色），不被弧带盖住
+        self.assertGreater(center[2], 200)                    # centre stays the restored (blue) page, not covered by the arc
         self.assertLess(center[0], 60)
 
     def test_kinetic_click_zoom_pulse(self):
         acts = [{"t": 6.0, "do": "click", "point": [800, 450], "box": [700, 400, 200, 100], "selector": "#x"}]
         r = self.make(acts)
         base = r._camera(5.9)[2]
-        self.assertGreater(r._camera(6.18)[2], base + 0.02)          # 点击后短暂放大
-        self.assertAlmostEqual(r._camera(6.40)[2], base, places=3)   # 脉冲结束恢复
+        self.assertGreater(r._camera(6.18)[2], base + 0.02)          # brief zoom-in after the click
+        self.assertAlmostEqual(r._camera(6.40)[2], base, places=3)   # recovered after the pulse ends
         classic = Renderer(TIMELINE, self.frames, acts, "en", self.cache)
         self.assertAlmostEqual(classic._camera(6.18)[2], classic._camera(5.9)[2], places=3)
 

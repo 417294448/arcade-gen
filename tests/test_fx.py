@@ -171,7 +171,7 @@ class CardRuleTest(unittest.TestCase):
     def test_without_a_storyboard_only_the_timeline_is_used(self):
         tl, _, config = make()
         out = fx.plan(tl, None, config, "zh")
-        self.assertEqual(out["cards"]["dark"]["entrance"], "flip-theme")     # callout 浅色 ↔ 深色
+        self.assertEqual(out["cards"]["dark"]["entrance"], "flip-theme")     # callout is the zh "浅色 ↔ 深色" (light ↔ dark)
         self.assertEqual(out["cards"]["language"]["entrance"], "plain")      # no other-language badge
 
 
