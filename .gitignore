@@ -5,17 +5,27 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.coverage
+htmlcov/
 .venv/
 venv/
 *.egg-info/
 .env
+.env.*
 
-# vproduce per-project caches and renders
+# vproduce per-project caches and renders (mirrored in projects/*/.gitignore)
 .vproduce/
 out/
+*.log
 
-# Local reference clips and analysis scratch (peak3-video/)
+# Local reference material and scratch (third-party clones, analysis clips)
+参考项目/
 peak3-video/
+
+# Agent working scratch (plans, review packages, logs)
+.superpowers/
+.claude/worktrees/
+.claude/settings.local.json
 
 # Tooling / editor / OS
 .screenshots/
@@ -23,3 +33,6 @@ peak3-video/
 .vscode/
 .DS_Store
 Thumbs.db
+*.swp
+*.swo
+*.tmp
