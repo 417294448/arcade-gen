@@ -299,10 +299,28 @@ class KineticStageTest(unittest.TestCase):
         px = self.render(p, 0.15).getpixel((int(box[0]) + 20, int((box[1] + box[3]) / 2)))
         self.assertGreater(px[3], 230)                           # 底板：不透明的深色像素
         self.assertLess(sum(px[:3]), 120)
-        late = self.dom(p, 0.6, FACES)
+        late = self.dom(p, 0.66, FACES)
         self.assertAlmostEqual(late["front"]["d"], 0.0, places=2)
         self.assertAlmostEqual(late["back"]["d"], 1.0, places=2)
         self.assertEqual(late["back"]["title"], early["front"]["title"])
+
+    def test_card_flip_front_holds_for_reading(self):
+        """The front face must stay fully readable after the window clears (0.25 s) and before it folds."""
+        p = card_scene_params("zh", "dark", 6, 9, "深色模式")
+        for t in (0.12, 0.25, 0.38):
+            f = self.dom(p, t, FACES)
+            self.assertAlmostEqual(f["front"]["d"], 1.0, places=2, msg=t)
+            self.assertGreater(f["front"]["opacity"], 0.99, t)
+            self.assertAlmostEqual(f["back"]["d"], 0.0, places=2, msg=t)
+        folding = self.dom(p, 0.48, FACES)                       # 正面收起中
+        self.assertLess(folding["front"]["d"], 0.95)
+        self.assertGreater(folding["front"]["d"], 0.05)
+        unfolding = self.dom(p, 0.55, FACES)                     # 背面展开中
+        self.assertGreater(unfolding["back"]["d"], 0.1)
+        self.assertLess(unfolding["back"]["d"], 0.99)
+        settled = self.dom(p, 0.64, FACES)
+        self.assertAlmostEqual(settled["front"]["d"], 0.0, places=2)
+        self.assertAlmostEqual(settled["back"]["d"], 1.0, places=2)
 
     def test_card_flip_lang(self):
         js = """() => {
@@ -328,7 +346,7 @@ class KineticStageTest(unittest.TestCase):
                  card_scene_params("zh", "dark", 6, 9, "深色模式"),
                  card_scene_params("zh", "language", 8, 9, "中英双语")]
         for p in cases:
-            for t in (0.3, 0.38):
+            for t in (0.45, 0.55):
                 a = self.shot(p, t)
                 self.shot(p, t + 0.5)
                 b = self.shot(p, t)

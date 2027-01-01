@@ -610,9 +610,8 @@
       const exit = () => tl.fromTo(card, { opacity: 1, y: 0 },
         { opacity: 0, y: -24, duration: 0.35, ease: "kin.in" }, D - 0.35);
       if (entrance === "flip-theme" || entrance === "flip-lang") {
-        // Two full-page faces around (960, 118): the front fades in, folds away at 0.22 and the back
-        // unfolds at 0.32; the rule and highlight draw on the settled back from 0.44. Both faces are
-        // laid out and static inside — there is no rise or roll on a flip card.
+        // Two full-page faces around (960, 118): see the flip timeline below. Both faces are laid
+        // out and static inside — there is no rise or roll on a flip card.
         const theme = entrance === "flip-theme";
         const front = el("div", `face front ${theme ? "theme" : "lang"}`, card);
         const back = el("div", "face back", card);
@@ -620,13 +619,16 @@
         buildCardRow(front, { number: S.number, total: S.total, title: frontTitle, rule: false,
                               titleCls: theme ? "" : (ZH ? "en" : "zh") });
         const b = buildCardRow(back, { number: S.number, total: S.total, title: S.title || "", rule: true });
+        // Front fades in, holds while the shrinking window uncovers it (fully clear at 0.25 s), then
+        // folds at 0.40 so the plate / alternate title is readable for ~0.3 s; back unfolds 0.50–0.62;
+        // rule and highlight draw 0.62–0.90 (finishing as the exit fade starts at 0.85).
         tl.fromTo(front, { opacity: 0 }, { opacity: 1, duration: 0.08, ease: "kin.out" }, 0);
         tl.fromTo(front, { scaleY: 1, filter: "brightness(1)" },
-          { scaleY: 0, filter: "brightness(0.75)", duration: 0.10, ease: "kin.in" }, 0.22);
+          { scaleY: 0, filter: "brightness(0.75)", duration: 0.10, ease: "kin.in" }, 0.40);
         tl.fromTo(back, { scaleY: 0, filter: "brightness(0.75)" },
-          { scaleY: 1, filter: "brightness(1)", duration: 0.12, ease: "kin.out" }, 0.32);
-        tl.fromTo(b.rule, { scaleX: 0 }, { scaleX: 1, duration: 0.35, ease: "kin.inOut" }, 0.44);
-        if (b.tk.bars.length) highlight(tl, b.tk, 0.44, 0.35);
+          { scaleY: 1, filter: "brightness(1)", duration: 0.12, ease: "kin.out" }, 0.50);
+        tl.fromTo(b.rule, { scaleX: 0 }, { scaleX: 1, duration: 0.28, ease: "kin.inOut" }, 0.62);
+        if (b.tk.bars.length) highlight(tl, b.tk, 0.62, 0.28);
         exit();
       } else {
         const roll = CARD_FX.number === "roll";

@@ -44,7 +44,7 @@ BADGE_SLIDE = 0.4
 INTRO_LOGO_END, INTRO_RISE_END, INTRO_RISE = 1.6, 3.2, 120   # classic intro
 OUTRO_FADE = 0.6
 KINETIC_CAMERA_MOVE = 0.9                   # kinetic camera push takes a little longer, eased by glide
-CARD_IN, CARD_OUT = 0.35, 0.35              # chapter card window pose
+CARD_IN, CARD_OUT = 0.25, 0.35              # chapter card window pose (in fast, so the card shows)
 CARD_SCALE, CARD_DROP = 0.12, 70            # chapter card: window shrinks to 0.88 and drops 70 px
 CALLOUT_POP = 0.14                          # kinetic callout scales 0.86 -> 1.0 with a back overshoot
 

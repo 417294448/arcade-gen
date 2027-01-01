@@ -4,7 +4,8 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-from vlib.render import BAR_H, FONTS, OUT_H, OUT_W, SUB_BOTTOM, WIN_X, WIN_Y, Renderer, card_pose, font
+from vlib.render import (BAR_H, CARD_IN, FONTS, OUT_H, OUT_W, SUB_BOTTOM, WIN_X, WIN_Y, Renderer, card_pose,
+                         font)
 from vlib.srt import write_srt
 
 
@@ -160,6 +161,8 @@ class KineticRenderTest(unittest.TestCase):
         card = KIN_TL["stage"]["cards"][0]
         self.assertEqual(card_pose(3.9, card), 0.0)
         self.assertAlmostEqual(card_pose(4.6, card), 1.0, places=3)
+        self.assertAlmostEqual(CARD_IN, 0.25)                  # 窗口在 0.25 s 内让出卡片行
+        self.assertAlmostEqual(card_pose(4.0 + CARD_IN, card), 1.0, places=3)
         self.assertEqual(card_pose(5.2, card), 0.0)
 
     def test_window_shrinks_and_card_shows_during_card(self):
