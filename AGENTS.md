@@ -29,7 +29,7 @@ python <repo>/scripts/preview.py --project <project>                          # 
 python <repo>/scripts/build.py --project <project> --style kinetic             # voice → timeline → preview → record → sound → compose
 python <repo>/scripts/build.py --project <project> --from compose              # resume from a stage
 python <repo>/scripts/check.py <project>/out/<name>.mp4 --project <project>    # six acceptance gates
-python -m unittest discover -s tests -t .                                      # 211 tests, run from <repo>
+python -m unittest discover -s tests -t .                                      # 212 tests, run from <repo>
 ```
 
 ## Project layout

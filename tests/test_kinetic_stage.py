@@ -9,7 +9,7 @@ from PIL import Image, ImageChops, ImageFilter
 from vlib.stage import render_scene, scene_key, scenes
 
 ROOT = Path(__file__).resolve().parent.parent
-MUSE = ROOT / "projects" / "muse-p0"
+MUSE = ROOT / "projects" / "muse"
 FPS = 30
 
 FLAPS = """() => Array.from(document.querySelectorAll('.flap')).map((e) => {
@@ -79,7 +79,7 @@ def _empty_project(prefix):
 
 
 def intro_params(lang, logo="svg", hook=""):
-    """Intro scene params for one logo variant: muse-p0's SVG, a PNG, a text-only SVG, or none."""
+    """Intro scene params for one logo variant: muse's SVG, a PNG, a text-only SVG, or none."""
     if logo == "svg":
         project, cfg = MUSE, _config("source/logo-dark.svg")
     elif logo == "png":
@@ -367,14 +367,14 @@ class KineticStageTest(unittest.TestCase):
           return {front: t('.face.front').textContent, cls: t('.face.front').className,
                   back: t('.face.back').textContent};
         }"""
-        p = card_scene_params("zh", "language", 8, 9, "中英双语")
+        p = card_scene_params("zh", "bilingual", 8, 9, "中英双语")
         self.assertEqual(p["fx"]["entrance"], "flip-lang")
         self.assertEqual(p["fx"]["alt_title"], "Bilingual")
         zh = self.dom(p, 0.15, js)
         self.assertEqual(zh["front"], "Bilingual")
         self.assertIn("en", zh["cls"].split())
         self.assertEqual(zh["back"], "中英双语")
-        q = card_scene_params("en", "language", 8, 9, "Bilingual")
+        q = card_scene_params("en", "bilingual", 8, 9, "Bilingual")
         en = self.dom(q, 0.15, js)
         self.assertEqual(en["front"], "中英双语")
         self.assertIn("zh", en["cls"].split())
@@ -383,7 +383,7 @@ class KineticStageTest(unittest.TestCase):
     def test_card_fx_seek_is_deterministic(self):
         cases = [card_params("zh", 2, 9, "快速选型"),
                  card_scene_params("zh", "dark", 6, 9, "深色模式"),
-                 card_scene_params("zh", "language", 8, 9, "中英双语")]
+                 card_scene_params("zh", "bilingual", 8, 9, "中英双语")]
         for p in cases:
             for t in (0.45, 0.55):
                 a = self.shot(p, t)

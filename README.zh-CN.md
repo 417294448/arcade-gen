@@ -11,7 +11,9 @@
 <p align="center">
   <a href="https://agentskills.io/specification"><img alt="Agent Skills spec" src="https://img.shields.io/badge/Agent%20Skills-spec-6D5EF6"></a>
   <img alt="Python 3.12" src="https://img.shields.io/badge/python-3.12-3776AB?logo=python&amp;logoColor=white">
-  <img alt="211 tests passing" src="https://img.shields.io/badge/tests-211%20passing-3FA34D">
+  <img alt="212 tests passing" src="https://img.shields.io/badge/tests-212%20passing-3FA34D">
+  <a href="https://github.com/417294448/arcade-gen/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/417294448/arcade-gen"></a>
+  <a href="https://github.com/417294448/arcade-gen/actions/workflows/release.yml"><img alt="Release workflow" src="https://github.com/417294448/arcade-gen/actions/workflows/release.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-2F6FEB"></a>
 </p>
 
@@ -36,6 +38,7 @@ ArcadeGen 是面向 **Arcade 风格产品演示视频** 的自动化生产管线
 - [示例项目](#示例项目)
 - [仓库结构](#仓库结构)
 - [测试](#测试)
+- [发布版本](#发布版本)
 - [文档](#文档)
 - [贡献](#贡献)
 - [许可证](#许可证)
@@ -97,15 +100,17 @@ pip install edge-tts playwright numpy pillow faster-whisper
 python -m playwright install chromium
 ```
 
+想直接用快照？从 [Releases](https://github.com/417294448/arcade-gen/releases/latest) 下载最新的 `arcade-gen-vX.Y.Z.zip` 解压即可 —— 其中包含同样的受版本控制文件。
+
 ### 构建第一个视频
 
 ```bash
 # 默认只出中文；仅在需要英文时加 --lang en 或 --lang all
-python scripts/build.py --project projects/muse-p0 --style kinetic
-python scripts/check.py projects/muse-p0/out/muse-p0-kinetic-zh.mp4 --project projects/muse-p0
+python scripts/build.py --project projects/muse --style kinetic
+python scripts/check.py projects/muse/out/muse-kinetic-zh.mp4 --project projects/muse
 ```
 
-`projects/muse-p0` 录制的是线上站点 `https://muse.cloudproduct.top/`。约 80 秒的成片从零构建 classic 或 cinematic 约需 8–9 分钟；60 fps 的 kinetic 约需 20 分钟，主要耗时在录制阶段。交付前请检查 `out/contact-*.jpg`（每 6 秒一帧）。
+`projects/muse` 录制的是线上站点 `https://muse.cloudproduct.top/` —— 12 章、19 句旁白、50 个真实页面动作，含中英双语旁白（79 秒；加 `--lang en` 产出英文版）。从零构建 kinetic 约需 20 分钟，主要耗时在录制阶段。交付前请检查 `out/contact-*.jpg`（每 6 秒一帧）。
 
 ### 创建自己的项目
 
@@ -197,11 +202,10 @@ git clone https://github.com/417294448/arcade-gen.git .agents/skills/arcadegen
 
 | 项目 | 页面 | 已跑风格 |
 |---|---|---|
-| `projects/muse-p0` | 线上站点（`https://muse.cloudproduct.top/`） | `classic`、`cinematic`、`kinetic`（中/英）——完整动效展示 |
-| `projects/muse` | 线上站点 | `classic` |
+| `projects/muse` | 线上站点（`https://muse.cloudproduct.top/`） | `kinetic`（中/英）——完整动效展示 |
 | `projects/openalternative` | `https://openalternative.co/` | `classic`（远程 URL、异步渲染） |
 
-`projects/muse-p0`（kinetic、中文）参考成片：96.2 秒、1920×1080 @ 60 fps、20.0 MB、6/6 验收通过。成片与缓存均被 git 忽略，请用上面的命令自行构建。
+`projects/muse`（kinetic、英文）参考成片：79.4 秒、1920×1080 @ 60 fps、20.1 MB、6/6 验收通过。成片与缓存均被 git 忽略，请用上面的命令自行构建。
 
 ## 仓库结构
 
@@ -211,6 +215,8 @@ arcade-gen/
 ├── AGENTS.md                 面向读取 AGENTS.md 的 harness 的说明
 ├── LICENSE                   MIT
 ├── assets/                   logo（深色 / 浅色 SVG）
+├── .github/workflows/
+│   └── release.yml           v* 标签 → zip + sha256 + GitHub Release
 ├── scripts/
 │   ├── build.py              voice → timeline → preview → record → sound → compose
 │   ├── preview.py            取景 / 胶囊预览 CLI
@@ -225,18 +231,32 @@ arcade-gen/
 │   ├── storyboard.md         分镜 schema、动作、时序与创作规则
 │   └── operations.md         运行手册、缓存、QA、调参、故障排查与案例
 ├── templates/                入门用 project.json 与 storyboard.json
-├── projects/                 示例项目（muse、muse-p0、openalternative）
+├── projects/                 示例项目（muse、openalternative）
 ├── docs/superpowers/         设计规范与实施计划
-└── tests/                    211 项单元与浏览器测试（unittest）
+└── tests/                    212 项单元与浏览器测试（unittest）
 ```
 
 ## 测试
 
 ```bash
-python -m unittest discover -s tests -t .      # 211 项，约 1 分钟（需 Playwright 与上述 pip 包）
+python -m unittest discover -s tests -t .      # 212 项，约 1 分钟（需 Playwright 与上述 pip 包）
 ```
 
 覆盖动效规划与校验器、时间线/镜头/音频数学、Chromium 中的舞台 HTML 渲染（片头/片尾/章节卡与 kinetic 场景效果）、合成层渲染（风格、字体、正文字动效）、录制器错误处理与验收检查。
+
+## 发布版本
+
+发布包见 [Releases](https://github.com/417294448/arcade-gen/releases) 页面，每次发布包含：
+
+- `arcade-gen-<tag>.zip` —— 该标签下的完整源码树（仅受版本控制的文件，不含 `.git`），解压后位于 `arcade-gen-<tag>/`；
+- `arcade-gen-<tag>.zip.sha256` —— zip 的 SHA-256 校验值。
+
+发布由 [`.github/workflows/release.yml`](.github/workflows/release.yml) 自动完成：推送 `v*` 标签后，工作流用 `git archive` 打包并创建带自动生成说明的 GitHub Release。
+
+```bash
+git tag v0.2.0
+git push origin v0.2.0
+```
 
 ## 文档
 
@@ -248,7 +268,14 @@ python -m unittest discover -s tests -t .      # 211 项，约 1 分钟（需 Pl
 
 ## 贡献
 
-欢迎提交 issue 与 pull request。请保持改动聚焦，提交 PR 前运行测试套件，沿用历史提交使用的 Conventional Commits 风格（`feat:`、`fix:`、`docs:`），并且不要提交 `.vproduce/`、`out/` 或缓存帧 —— 它们已被 git 忽略。
+欢迎提交 issue 与 pull request。仓库是公开的，任何人都可以 fork 后向 `main`（或 `develop`）提 PR。
+
+1. fork 仓库，从 `main`（或 `develop`）切出分支。
+2. 保持改动聚焦，沿用历史提交的 Conventional Commits 风格（`feat:`、`fix:`、`docs:`、`ci:`）。
+3. 提交 PR 前运行测试套件：`python -m unittest discover -s tests -t .`
+4. 不要提交 `.vproduce/`、`out/` 或缓存帧 —— 它们已被 git 忽略。
+
+`main` 与 `develop` 已受保护，禁止强制推送与删除分支。PR 支持 merge commit、squash 或 rebase 合并，已开启自动合并与更新分支。版本发布通过在 `main` 上推送 `v*` 标签完成 —— 见[发布版本](#发布版本)。
 
 ## 许可证
 

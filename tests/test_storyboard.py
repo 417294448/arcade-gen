@@ -19,7 +19,7 @@ class StoryboardTest(unittest.TestCase):
         sb = load_storyboard(EXAMPLE)
         self.assertEqual(validate(sb), [])
         self.assertEqual(sb["chapters"][0]["id"], "intro")
-        self.assertEqual(len(sb["chapters"]), 11)
+        self.assertEqual(len(sb["chapters"]), 12)
 
     def test_tts_overrides_are_spoken_forms(self):
         sb = load_storyboard(EXAMPLE)

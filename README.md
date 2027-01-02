@@ -11,7 +11,9 @@
 <p align="center">
   <a href="https://agentskills.io/specification"><img alt="Agent Skills spec" src="https://img.shields.io/badge/Agent%20Skills-spec-6D5EF6"></a>
   <img alt="Python 3.12" src="https://img.shields.io/badge/python-3.12-3776AB?logo=python&amp;logoColor=white">
-  <img alt="211 tests passing" src="https://img.shields.io/badge/tests-211%20passing-3FA34D">
+  <img alt="212 tests passing" src="https://img.shields.io/badge/tests-212%20passing-3FA34D">
+  <a href="https://github.com/417294448/arcade-gen/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/417294448/arcade-gen"></a>
+  <a href="https://github.com/417294448/arcade-gen/actions/workflows/release.yml"><img alt="Release workflow" src="https://github.com/417294448/arcade-gen/actions/workflows/release.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-2F6FEB"></a>
 </p>
 
@@ -36,6 +38,7 @@ It ships as an open [Agent Skill](https://agentskills.io/specification) ([`SKILL
 - [Example projects](#example-projects)
 - [Repository layout](#repository-layout)
 - [Testing](#testing)
+- [Releases](#releases)
 - [Documentation](#documentation)
 - [Contributing](#contributing)
 - [License](#license)
@@ -98,15 +101,17 @@ pip install edge-tts playwright numpy pillow faster-whisper
 python -m playwright install chromium
 ```
 
+Prefer a snapshot? Download the latest `arcade-gen-vX.Y.Z.zip` from [Releases](https://github.com/417294448/arcade-gen/releases/latest) and unzip it — it contains the same tracked files.
+
 ### Build your first video
 
 ```bash
 # Chinese narration by default; add --lang en or --lang all only when you need English
-python scripts/build.py --project projects/muse-p0 --style kinetic
-python scripts/check.py projects/muse-p0/out/muse-p0-kinetic-zh.mp4 --project projects/muse-p0
+python scripts/build.py --project projects/muse --style kinetic
+python scripts/check.py projects/muse/out/muse-kinetic-zh.mp4 --project projects/muse
 ```
 
-`projects/muse-p0` records the live site `https://muse.cloudproduct.top/`. A from-scratch classic or cinematic build of an ~80 s cut takes ~8–9 min; kinetic at 60 fps takes ~20 min, dominated by recording. Review `out/contact-*.jpg` (one frame every 6 s) before delivering.
+`projects/muse` records the live site `https://muse.cloudproduct.top/` — 12 chapters, 19 narration lines, 50 real page actions, with both Chinese and English narration (79 s; add `--lang en` for the English cut). A from-scratch kinetic build takes ~20 min, dominated by recording. Review `out/contact-*.jpg` (one frame every 6 s) before delivering.
 
 ### Create your own project
 
@@ -198,11 +203,10 @@ Every `project.json` key is documented in [SKILL.md → Write `project.json`](SK
 
 | Project | Page | Styles exercised |
 |---|---|---|
-| `projects/muse-p0` | live site (`https://muse.cloudproduct.top/`) | `classic`, `cinematic`, `kinetic` (zh, en) — full effect showcase |
-| `projects/muse` | live site | `classic` |
+| `projects/muse` | live site (`https://muse.cloudproduct.top/`) | `kinetic` (zh, en) — full effect showcase |
 | `projects/openalternative` | `https://openalternative.co/` | `classic` (remote URL, async hydration) |
 
-Reference build of `projects/muse-p0` (kinetic, zh): 96.2 s, 1920×1080 @ 60 fps, 20.0 MB, 6/6 gates PASS. Renders and caches are git-ignored, so build it yourself with the command above.
+Reference build of `projects/muse` (kinetic, en): 79.4 s, 1920×1080 @ 60 fps, 20.1 MB, 6/6 gates PASS. Renders and caches are git-ignored, so build it yourself with the command above.
 
 ## Repository layout
 
@@ -212,6 +216,8 @@ arcade-gen/
 ├── AGENTS.md                 instructions for harnesses that read AGENTS.md
 ├── LICENSE                   MIT
 ├── assets/                   logo (dark and light SVG)
+├── .github/workflows/
+│   └── release.yml           v* tag → zip + sha256 + GitHub Release
 ├── scripts/
 │   ├── build.py              voice → timeline → preview → record → sound → compose
 │   ├── preview.py            framing / callout preview CLI
@@ -227,18 +233,32 @@ arcade-gen/
 │   ├── storyboard.md         storyboard schema, actions, timing and authoring rules
 │   └── operations.md         runbook, caches, QA, tuning, troubleshooting, case studies
 ├── templates/                starter project.json and storyboard.json
-├── projects/                 example projects (muse, muse-p0, openalternative)
+├── projects/                 example projects (muse, openalternative)
 ├── docs/superpowers/         design specs and implementation plans
-└── tests/                    211 unit and browser tests (unittest)
+└── tests/                    212 unit and browser tests (unittest)
 ```
 
 ## Testing
 
 ```bash
-python -m unittest discover -s tests -t .      # 211 tests, ~1 min (needs Playwright and the pip packages)
+python -m unittest discover -s tests -t .      # 212 tests, ~1 min (needs Playwright and the pip packages)
 ```
 
 Covers the effect planner and validators, timeline/camera/sound math, stage HTML rendering in Chromium (intro/outro/cards, kinetic scene effects), compose-layer rendering (styles, fonts, kinetic body motion), recorder error handling and the acceptance checker.
+
+## Releases
+
+Published packages live on the [Releases](https://github.com/417294448/arcade-gen/releases) page. Each release attaches:
+
+- `arcade-gen-<tag>.zip` — the full source tree at that tag (tracked files only, no `.git`), unpacked under `arcade-gen-<tag>/`;
+- `arcade-gen-<tag>.zip.sha256` — SHA-256 checksum of the zip.
+
+Releases are automated by [`.github/workflows/release.yml`](.github/workflows/release.yml): pushing a `v*` tag packages the tree with `git archive` and publishes a GitHub Release with generated notes.
+
+```bash
+git tag v0.2.0
+git push origin v0.2.0
+```
 
 ## Documentation
 
@@ -250,7 +270,14 @@ Covers the effect planner and validators, timeline/camera/sound math, stage HTML
 
 ## Contributing
 
-Issues and pull requests are welcome. Keep changes focused, run the test suite before opening a PR, follow the Conventional Commits style used in the history (`feat:`, `fix:`, `docs:`), and never commit `.vproduce/`, `out/` or cache frames — they are git-ignored.
+Issues and pull requests are welcome. The repository is public, so anyone can fork it and open a PR against `main` (or `develop`).
+
+1. Fork the repository and create a branch from `main` (or `develop`).
+2. Keep changes focused and follow the Conventional Commits style used in the history (`feat:`, `fix:`, `docs:`, `ci:`).
+3. Run the test suite before opening a PR: `python -m unittest discover -s tests -t .`
+4. Never commit `.vproduce/`, `out/` or cache frames — they are git-ignored.
+
+`main` and `develop` are protected against force-pushes and deletion. PRs can be merged with a merge commit, squash or rebase; auto-merge and update-branch are enabled. Releases are cut from `main` by pushing a `v*` tag — see [Releases](#releases).
 
 ## License
 
