@@ -1,0 +1,54 @@
+# arcade-gen
+
+> Portable Agent Skill and plain Python CLI that turns a real single-page web app (a local HTML file or an `http(s)` URL) into a 1920×1080 Arcade-style product demo video with narration, motion graphics and automated QA.
+
+Repository: https://github.com/417294448/arcade-gen
+
+## Install for the user
+
+If asked to install arcade-gen, do only these steps. Tell the user what each command runs, then confirm the scope before you install. Do not build a video, scan a repository, or change anything else.
+
+Confirm scope first:
+- User-wide skill directory (for example `~/.agents/skills/arcadegen/` or `~/.claude/skills/arcadegen/`).
+- Project-only skill directory (for example `.agents/skills/arcadegen/` or `.claude/skills/arcadegen/` inside the project).
+- Target client: `claude`, `codex`, `gemini`, `copilot`, `cursor`, `opencode`, or `all` (see the client table in the README).
+
+The Agent Skills specification requires the installed folder to be named `arcadegen` (matching the skill `name`).
+
+1. Install the skill folder. Use one of:
+
+   Clone the repository into the skill directory:
+
+   `git clone --depth 1 https://github.com/417294448/arcade-gen.git <skills-dir>/arcadegen`
+
+   Or download the latest release archive from https://github.com/417294448/arcade-gen/releases/latest (`arcade-gen-vX.Y.Z.zip`; current v0.1.0: https://github.com/417294448/arcade-gen/releases/download/v0.1.0/arcade-gen-v0.1.0.zip), extract it, and place the unpacked `arcade-gen-vX.Y.Z/` folder at `<skills-dir>/arcadegen`.
+
+   If the destination already exists, stop and ask the user before overwriting it.
+
+2. Install the runtime dependencies (Python 3.12):
+
+   `pip install edge-tts playwright numpy pillow faster-whisper`
+
+   `python -m playwright install chromium`
+
+   `ffmpeg` and `ffprobe` must be on `PATH`. `check.py` also needs a cached faster-whisper `base` model (it runs offline with `HF_HUB_OFFLINE=1`). Network access is required for `edge-tts` narration and remote pages.
+
+3. Verify the install:
+
+   `python -c "import edge_tts, playwright, numpy, PIL, faster_whisper"`
+
+   `python <skills-dir>/arcadegen/scripts/build.py --project <skills-dir>/arcadegen/projects/muse --validate-only`
+
+   The validation should print `OK:` with the storyboard summary and exit 0. Report the destination and result to the user. Treat the install as ready only when both commands succeed.
+
+If only asked to install, stop here.
+
+## Documentation
+
+- [README](https://github.com/417294448/arcade-gen#readme): workflow, CLI reference, effect styles, releases and example projects
+- [SKILL.md](https://raw.githubusercontent.com/417294448/arcade-gen/main/SKILL.md): full authoring workflow, `project.json` keys and storyboard rules
+- [AGENTS.md](https://raw.githubusercontent.com/417294448/arcade-gen/main/AGENTS.md): repository guide for coding agents
+- [references/storyboard.md](https://raw.githubusercontent.com/417294448/arcade-gen/main/references/storyboard.md): storyboard schema, actions, timing and authoring rules
+- [references/arcade-style.md](https://raw.githubusercontent.com/417294448/arcade-gen/main/references/arcade-style.md): motion, typography, audio and style parameters
+- [references/operations.md](https://raw.githubusercontent.com/417294448/arcade-gen/main/references/operations.md): runbook, caches, QA, tuning and troubleshooting
+- [Release archive](https://github.com/417294448/arcade-gen/releases/latest): latest source zip (`arcade-gen-vX.Y.Z.zip`)
