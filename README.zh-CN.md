@@ -111,7 +111,7 @@ pip install edge-tts playwright numpy pillow faster-whisper
 python -m playwright install chromium
 ```
 
-想直接用快照？从 [Releases](https://github.com/417294448/arcade-gen/releases/latest) 下载最新的 `arcade-gen-vX.Y.Z.zip` 解压即可（当前版本：[arcade-gen-v0.1.0.zip](https://github.com/417294448/arcade-gen/releases/download/v0.1.0/arcade-gen-v0.1.0.zip)）—— 其中包含同样的受版本控制文件。
+也可以从 Release 包安装：在 [Releases](https://github.com/417294448/arcade-gen/releases/latest) 下载最新包 `arcade-gen-vX.Y.Z.zip`（当前版本：[arcade-gen-v0.1.0.zip](https://github.com/417294448/arcade-gen/releases/download/v0.1.0/arcade-gen-v0.1.0.zip)），解压后进入 `arcade-gen-<tag>/` 目录，执行同样的 `pip install` 与 Playwright 命令即可 —— 包内文件与仓库受版本控制文件一致。
 
 ### 构建第一个视频
 
