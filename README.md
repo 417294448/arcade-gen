@@ -27,6 +27,7 @@ It ships as an open [Agent Skill](https://agentskills.io/specification) ([`SKILL
 
 ## Table of contents
 
+- [Demo video](#demo-video)
 - [Highlights](#highlights)
 - [How it works](#how-it-works)
 - [Getting started](#getting-started)
@@ -43,6 +44,16 @@ It ships as an open [Agent Skill](https://agentskills.io/specification) ([`SKILL
 - [Contributing](#contributing)
 - [License](#license)
 - [Third-party notices](#third-party-notices)
+
+## Demo video
+
+The sample output built from [`projects/muse`](#example-projects) — a kinetic-style English demo for the *LLM Selection & Scenario Guide* site:
+
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=im2-iJidvGY"><img src="https://img.youtube.com/vi/im2-iJidvGY/maxresdefault.jpg" alt="Watch the ArcadeGen demo video on YouTube" width="720"></a>
+</p>
+
+<p align="center"><a href="https://www.youtube.com/watch?v=im2-iJidvGY">Watch on YouTube</a></p>
 
 ## Highlights
 
@@ -206,7 +217,7 @@ Every `project.json` key is documented in [SKILL.md → Write `project.json`](SK
 | `projects/muse` | live site (`https://muse.cloudproduct.top/`) | `kinetic` (zh, en) — full effect showcase |
 | `projects/openalternative` | `https://openalternative.co/` | `classic` (remote URL, async hydration) |
 
-Reference build of `projects/muse` (kinetic, en): 79.4 s, 1920×1080 @ 60 fps, 20.1 MB, 6/6 gates PASS. Renders and caches are git-ignored, so build it yourself with the command above.
+Reference build of `projects/muse` (kinetic, en): 79.4 s, 1920×1080 @ 60 fps, 20.1 MB, 6/6 gates PASS. Renders and caches are git-ignored, so build it yourself with the command above. Watch the reference cut on [YouTube](https://www.youtube.com/watch?v=im2-iJidvGY).
 
 ## Repository layout
 

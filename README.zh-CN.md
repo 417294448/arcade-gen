@@ -27,6 +27,7 @@ ArcadeGen 是面向 **Arcade 风格产品演示视频** 的自动化生产管线
 
 ## 目录
 
+- [演示视频](#演示视频)
 - [核心亮点](#核心亮点)
 - [工作原理](#工作原理)
 - [快速开始](#快速开始)
@@ -43,6 +44,16 @@ ArcadeGen 是面向 **Arcade 风格产品演示视频** 的自动化生产管线
 - [贡献](#贡献)
 - [许可证](#许可证)
 - [第三方声明](#第三方声明)
+
+## 演示视频
+
+由 [`projects/muse`](#示例项目) 构建的示例成片 —— *LLM Selection & Scenario Guide* 站点的 kinetic 风格英文演示：
+
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=im2-iJidvGY"><img src="https://img.youtube.com/vi/im2-iJidvGY/maxresdefault.jpg" alt="在 YouTube 观看 ArcadeGen 演示视频" width="720"></a>
+</p>
+
+<p align="center"><a href="https://www.youtube.com/watch?v=im2-iJidvGY">在 YouTube 观看</a></p>
 
 ## 核心亮点
 
@@ -205,7 +216,7 @@ git clone https://github.com/417294448/arcade-gen.git .agents/skills/arcadegen
 | `projects/muse` | 线上站点（`https://muse.cloudproduct.top/`） | `kinetic`（中/英）——完整动效展示 |
 | `projects/openalternative` | `https://openalternative.co/` | `classic`（远程 URL、异步渲染） |
 
-`projects/muse`（kinetic、英文）参考成片：79.4 秒、1920×1080 @ 60 fps、20.1 MB、6/6 验收通过。成片与缓存均被 git 忽略，请用上面的命令自行构建。
+`projects/muse`（kinetic、英文）参考成片：79.4 秒、1920×1080 @ 60 fps、20.1 MB、6/6 验收通过。成片与缓存均被 git 忽略，请用上面的命令自行构建；可在 [YouTube](https://www.youtube.com/watch?v=im2-iJidvGY) 观看参考成片。
 
 ## 仓库结构
 
