@@ -112,7 +112,7 @@ pip install edge-tts playwright numpy pillow faster-whisper
 python -m playwright install chromium
 ```
 
-Prefer a snapshot? Install from the latest Release package: download `arcade-gen-vX.Y.Z.zip` from [Releases](https://github.com/417294448/arcade-gen/releases/latest) (current: [arcade-gen-v0.1.0.zip](https://github.com/417294448/arcade-gen/releases/download/v0.1.0/arcade-gen-v0.1.0.zip)), unzip it, and run the same `pip install` and Playwright commands inside the unpacked `arcade-gen-<tag>/` directory — it contains the same tracked files as the repository.
+Prefer a snapshot? Install from the latest Release package: download `arcade-gen-vX.Y.Z.zip` from [Releases](https://github.com/417294448/arcade-gen/releases/latest), unzip it, and run the same `pip install` and Playwright commands inside the unpacked `arcade-gen-<tag>/` directory — it contains the same tracked files as the repository.
 
 Or let your coding agent install it for you — paste this prompt:
 
