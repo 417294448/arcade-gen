@@ -1,8 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 220" width="1240" height="220">
-  <g>
-    <rect x="22" y="52" width="80" height="80" rx="18" fill="none" stroke="#FFFFFF" stroke-width="10"/>
-    <rect x="62" y="92" width="80" height="80" rx="18" fill="#FFFFFF"/>
-    <text x="192" y="136" font-family="'Microsoft YaHei', 'Noto Sans SC', 'Segoe UI', sans-serif" font-size="100" font-weight="700" fill="#FFFFFF">大模型选型与场景指南</text>
-    <text x="196" y="190" font-family="'Segoe UI', 'Instrument Sans', Arial, sans-serif" font-size="28" font-weight="600" letter-spacing="5" fill="#FFFFFF" fill-opacity="0.55">SCENARIO-DRIVEN · 2026</text>
-  </g>
-</svg>
