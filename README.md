@@ -114,6 +114,12 @@ python -m playwright install chromium
 
 Prefer a snapshot? Install from the latest Release package: download `arcade-gen-vX.Y.Z.zip` from [Releases](https://github.com/417294448/arcade-gen/releases/latest) (current: [arcade-gen-v0.1.0.zip](https://github.com/417294448/arcade-gen/releases/download/v0.1.0/arcade-gen-v0.1.0.zip)), unzip it, and run the same `pip install` and Playwright commands inside the unpacked `arcade-gen-<tag>/` directory — it contains the same tracked files as the repository.
 
+Or let your coding agent install it for you — paste this prompt:
+
+```text
+Install arcade-gen for me by reading https://raw.githubusercontent.com/417294448/arcade-gen/main/llms.txt
+```
+
 ### Build your first video
 
 ```bash
@@ -226,6 +232,7 @@ arcade-gen/
 ├── SKILL.md                  Agent Skill definition and full authoring guide
 ├── AGENTS.md                 instructions for harnesses that read AGENTS.md
 ├── LICENSE                   MIT
+├── llms.txt                  one-prompt install instructions for coding agents
 ├── assets/                   logo (dark and light SVG)
 ├── .github/workflows/
 │   └── release.yml           v* tag → zip + sha256 + GitHub Release

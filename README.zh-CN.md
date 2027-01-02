@@ -113,6 +113,12 @@ python -m playwright install chromium
 
 也可以从 Release 包安装：在 [Releases](https://github.com/417294448/arcade-gen/releases/latest) 下载最新包 `arcade-gen-vX.Y.Z.zip`（当前版本：[arcade-gen-v0.1.0.zip](https://github.com/417294448/arcade-gen/releases/download/v0.1.0/arcade-gen-v0.1.0.zip)），解压后进入 `arcade-gen-<tag>/` 目录，执行同样的 `pip install` 与 Playwright 命令即可 —— 包内文件与仓库受版本控制文件一致。
 
+或者让编码智能体帮你安装 —— 直接粘贴这句提示词：
+
+```text
+Install arcade-gen for me by reading https://raw.githubusercontent.com/417294448/arcade-gen/main/llms.txt
+```
+
 ### 构建第一个视频
 
 ```bash
@@ -225,6 +231,7 @@ arcade-gen/
 ├── SKILL.md                  Agent Skill 定义与完整创作指南
 ├── AGENTS.md                 面向读取 AGENTS.md 的 harness 的说明
 ├── LICENSE                   MIT
+├── llms.txt                  面向编码智能体的一句话安装说明
 ├── assets/                   logo（深色 / 浅色 SVG）
 ├── .github/workflows/
 │   └── release.yml           v* 标签 → zip + sha256 + GitHub Release
