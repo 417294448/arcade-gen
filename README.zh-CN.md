@@ -100,7 +100,7 @@ pip install edge-tts playwright numpy pillow faster-whisper
 python -m playwright install chromium
 ```
 
-想直接用快照？从 [Releases](https://github.com/417294448/arcade-gen/releases/latest) 下载最新的 `arcade-gen-vX.Y.Z.zip` 解压即可 —— 其中包含同样的受版本控制文件。
+想直接用快照？从 [Releases](https://github.com/417294448/arcade-gen/releases/latest) 下载最新的 `arcade-gen-vX.Y.Z.zip` 解压即可（当前版本：[arcade-gen-v0.1.0.zip](https://github.com/417294448/arcade-gen/releases/download/v0.1.0/arcade-gen-v0.1.0.zip)）—— 其中包含同样的受版本控制文件。
 
 ### 构建第一个视频
 
@@ -246,10 +246,23 @@ python -m unittest discover -s tests -t .      # 212 项，约 1 分钟（需 Pl
 
 ## 发布版本
 
-发布包见 [Releases](https://github.com/417294448/arcade-gen/releases) 页面，每次发布包含：
+发布包见 [Releases](https://github.com/417294448/arcade-gen/releases) 页面；[最新版本](https://github.com/417294448/arcade-gen/releases/latest) 始终指向最新发布。每次发布包含：
 
 - `arcade-gen-<tag>.zip` —— 该标签下的完整源码树（仅受版本控制的文件，不含 `.git`），解压后位于 `arcade-gen-<tag>/`；
 - `arcade-gen-<tag>.zip.sha256` —— zip 的 SHA-256 校验值。
+
+**当前版本 —— [`v0.1.0`](https://github.com/417294448/arcade-gen/releases/tag/v0.1.0)：**
+
+- 下载地址：https://github.com/417294448/arcade-gen/releases/download/v0.1.0/arcade-gen-v0.1.0.zip （11.4 MB / 11,988,377 字节）
+- 校验文件：https://github.com/417294448/arcade-gen/releases/download/v0.1.0/arcade-gen-v0.1.0.zip.sha256
+
+命令行下载并校验：
+
+```bash
+curl -L -O https://github.com/417294448/arcade-gen/releases/download/v0.1.0/arcade-gen-v0.1.0.zip
+curl -L -O https://github.com/417294448/arcade-gen/releases/download/v0.1.0/arcade-gen-v0.1.0.zip.sha256
+sha256sum -c arcade-gen-v0.1.0.zip.sha256      # macOS: shasum -a 256 -c arcade-gen-v0.1.0.zip.sha256
+```
 
 发布由 [`.github/workflows/release.yml`](.github/workflows/release.yml) 自动完成：推送 `v*` 标签后，工作流用 `git archive` 打包并创建带自动生成说明的 GitHub Release。
 
