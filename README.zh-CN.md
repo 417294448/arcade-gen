@@ -275,7 +275,7 @@ git push origin v0.2.0
 3. 提交 PR 前运行测试套件：`python -m unittest discover -s tests -t .`
 4. 不要提交 `.vproduce/`、`out/` 或缓存帧 —— 它们已被 git 忽略。
 
-`main` 与 `develop` 已受保护，禁止强制推送与删除分支。PR 支持 merge commit、squash 或 rebase 合并，已开启自动合并与更新分支，合并后自动删除源分支。版本发布通过在 `main` 上推送 `v*` 标签完成 —— 见[发布版本](#发布版本)。
+`main` 与 `develop` 已受保护，禁止强制推送与删除分支。PR 支持 merge commit、squash 或 rebase 合并，已开启自动合并与更新分支。版本发布通过在 `main` 上推送 `v*` 标签完成 —— 见[发布版本](#发布版本)。
 
 ## 许可证
 

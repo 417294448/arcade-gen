@@ -277,7 +277,7 @@ Issues and pull requests are welcome. The repository is public, so anyone can fo
 3. Run the test suite before opening a PR: `python -m unittest discover -s tests -t .`
 4. Never commit `.vproduce/`, `out/` or cache frames — they are git-ignored.
 
-`main` and `develop` are protected against force-pushes and deletion. PRs can be merged with a merge commit, squash or rebase; auto-merge and update-branch are enabled, and merged head branches are deleted automatically. Releases are cut from `main` by pushing a `v*` tag — see [Releases](#releases).
+`main` and `develop` are protected against force-pushes and deletion. PRs can be merged with a merge commit, squash or rebase; auto-merge and update-branch are enabled. Releases are cut from `main` by pushing a `v*` tag — see [Releases](#releases).
 
 ## License
 
