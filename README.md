@@ -101,7 +101,7 @@ pip install edge-tts playwright numpy pillow faster-whisper
 python -m playwright install chromium
 ```
 
-Prefer a snapshot? Download the latest `arcade-gen-vX.Y.Z.zip` from [Releases](https://github.com/417294448/arcade-gen/releases/latest) and unzip it — it contains the same tracked files.
+Prefer a snapshot? Download the latest `arcade-gen-vX.Y.Z.zip` from [Releases](https://github.com/417294448/arcade-gen/releases/latest) (current: [arcade-gen-v0.1.0.zip](https://github.com/417294448/arcade-gen/releases/download/v0.1.0/arcade-gen-v0.1.0.zip)) and unzip it — it contains the same tracked files.
 
 ### Build your first video
 
@@ -248,10 +248,23 @@ Covers the effect planner and validators, timeline/camera/sound math, stage HTML
 
 ## Releases
 
-Published packages live on the [Releases](https://github.com/417294448/arcade-gen/releases) page. Each release attaches:
+Published packages live on the [Releases](https://github.com/417294448/arcade-gen/releases) page; the [latest release](https://github.com/417294448/arcade-gen/releases/latest) always points to the newest version. Each release attaches:
 
 - `arcade-gen-<tag>.zip` — the full source tree at that tag (tracked files only, no `.git`), unpacked under `arcade-gen-<tag>/`;
 - `arcade-gen-<tag>.zip.sha256` — SHA-256 checksum of the zip.
+
+**Current release — [`v0.1.0`](https://github.com/417294448/arcade-gen/releases/tag/v0.1.0):**
+
+- Package: https://github.com/417294448/arcade-gen/releases/download/v0.1.0/arcade-gen-v0.1.0.zip (11.4 MB / 11,988,377 bytes)
+- Checksum: https://github.com/417294448/arcade-gen/releases/download/v0.1.0/arcade-gen-v0.1.0.zip.sha256
+
+Download and verify from the command line:
+
+```bash
+curl -L -O https://github.com/417294448/arcade-gen/releases/download/v0.1.0/arcade-gen-v0.1.0.zip
+curl -L -O https://github.com/417294448/arcade-gen/releases/download/v0.1.0/arcade-gen-v0.1.0.zip.sha256
+sha256sum -c arcade-gen-v0.1.0.zip.sha256      # macOS: shasum -a 256 -c arcade-gen-v0.1.0.zip.sha256
+```
 
 Releases are automated by [`.github/workflows/release.yml`](.github/workflows/release.yml): pushing a `v*` tag packages the tree with `git archive` and publishes a GitHub Release with generated notes.
 
