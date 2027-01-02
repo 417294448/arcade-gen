@@ -12,7 +12,7 @@ from vlib.stage import scenes
 from vlib.storyboard import load_storyboard, validate
 from vlib.timeline import build_timeline
 
-MUSE = Path(__file__).resolve().parent.parent / "projects" / "muse-p0"
+MUSE = Path(__file__).resolve().parent.parent / "projects" / "muse"
 SB = load_storyboard(MUSE / "storyboard.json")
 CONFIG = load_config(MUSE)
 
@@ -67,10 +67,10 @@ class NumbersTest(unittest.TestCase):
 
 
 class KeywordRuleTest(unittest.TestCase):
-    def test_muse_flaps_both_keywords(self):
+    def test_muse_counts_the_hook_and_flaps_the_end_card(self):
         for lang in ("zh", "en"):
             out = plan(lang)
-            self.assertEqual((effects(out, "intro"), effects(out, "outro")), (["flap"], ["flap"]), lang)
+            self.assertEqual((effects(out, "intro"), effects(out, "outro")), (["count"], ["flap"]), lang)
 
     def test_long_hook_keyword_leaves_the_flap_for_the_title(self):
         sb, config = with_titles(hook="选模型，[无需反复纠结与猜测]。")
@@ -100,9 +100,9 @@ class KeywordRuleTest(unittest.TestCase):
         self.assertEqual((effects(out, "intro"), effects(out, "outro")), (["rise"], ["flap"]))
 
     def test_forced_count_without_integer_falls_back_with_a_warning(self):
-        sb = copy.deepcopy(SB)
+        sb, config = with_titles(hook="选模型，[不再靠猜]。")
         sb["chapters"][0]["fx"] = {"keyword": "count"}
-        out = plan(sb=sb)
+        out = plan(sb=sb, config=config)
         self.assertEqual(effects(out, "intro"), ["rise"])
         self.assertTrue(out["warnings"])
 
@@ -119,12 +119,12 @@ class CardRuleTest(unittest.TestCase):
     def test_muse_cards(self):
         for lang, other in (("zh", "Bilingual"), ("en", "中英双语")):
             cards = plan(lang)["cards"]
-            self.assertEqual(len(cards), 9, lang)
-            self.assertEqual(cards["hero"]["number"], "rise", lang)
-            self.assertEqual({c["number"] for i, c in cards.items() if i != "hero"}, {"roll"}, lang)
+            self.assertEqual(len(cards), 10, lang)
+            self.assertEqual(cards["overview"]["number"], "rise", lang)
+            self.assertEqual({c["number"] for i, c in cards.items() if i != "overview"}, {"roll"}, lang)
             flips = {i: c["entrance"] for i, c in cards.items() if c["entrance"] != "plain"}
-            self.assertEqual(flips, {"dark": "flip-theme", "language": "flip-lang"}, lang)
-            self.assertEqual(cards["language"]["alt_title"], other, lang)
+            self.assertEqual(flips, {"dark": "flip-theme", "bilingual": "flip-lang"}, lang)
+            self.assertEqual(cards["bilingual"]["alt_title"], other, lang)
             self.assertNotIn("alt_title", cards["dark"], lang)
 
     def card(self, callout, selector=None, cid="naming", lang="zh"):
@@ -152,13 +152,13 @@ class CardRuleTest(unittest.TestCase):
 
     def test_missing_other_language_badge_keeps_the_card_plain(self):
         sb = copy.deepcopy(SB)
-        chapter(sb, "language")["badge"]["en"] = ""
+        chapter(sb, "bilingual")["badge"]["en"] = ""
         out = plan(sb=sb)
-        self.assertEqual(out["cards"]["language"]["entrance"], "plain")
+        self.assertEqual(out["cards"]["bilingual"]["entrance"], "plain")
         self.assertEqual(out["warnings"], [])
-        chapter(sb, "language")["fx"] = {"card": "flip-lang"}
+        chapter(sb, "bilingual")["fx"] = {"card": "flip-lang"}
         out = plan(sb=sb)
-        self.assertEqual(out["cards"]["language"]["entrance"], "plain")
+        self.assertEqual(out["cards"]["bilingual"]["entrance"], "plain")
         self.assertTrue(out["warnings"])
 
     def test_card_override(self):
@@ -172,7 +172,7 @@ class CardRuleTest(unittest.TestCase):
         tl, _, config = make()
         out = fx.plan(tl, None, config, "zh")
         self.assertEqual(out["cards"]["dark"]["entrance"], "flip-theme")     # callout is the zh "浅色 ↔ 深色" (light ↔ dark)
-        self.assertEqual(out["cards"]["language"]["entrance"], "plain")      # no other-language badge
+        self.assertEqual(out["cards"]["bilingual"]["entrance"], "plain")     # no other-language badge
 
 
 class SwitchesTest(unittest.TestCase):
@@ -231,7 +231,7 @@ class SceneParamsTest(unittest.TestCase):
     def test_kinetic_scenes_carry_their_part_of_the_plan(self):
         out = self.scenes()
         self.assertEqual(out["card-dark"]["fx"]["entrance"], "flip-theme")
-        self.assertEqual(out["intro"]["fx"]["keyword"][0]["effect"], "flap")
+        self.assertEqual(out["intro"]["fx"]["keyword"][0]["effect"], "count")
         self.assertTrue(out["outro"]["fx"]["subtitle_numbers"])
         self.assertRegex(out["card-dark"]["colors"]["bg"], r"^#[0-9A-F]{6}$")
 
@@ -251,7 +251,7 @@ class SceneParamsTest(unittest.TestCase):
 
     def test_missing_or_broken_storyboard_is_ignored(self):
         root = Path(tempfile.mkdtemp())
-        self.assertEqual(self.scenes(project=root)["card-language"]["fx"]["entrance"], "plain")
+        self.assertEqual(self.scenes(project=root)["card-bilingual"]["fx"]["entrance"], "plain")
         (root / "storyboard.json").write_text("{", encoding="utf-8")
         self.assertEqual(self.scenes(project=root)["card-dark"]["fx"]["entrance"], "flip-theme")
 
